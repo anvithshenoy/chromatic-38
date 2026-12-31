@@ -1,0 +1,87 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { ColourPicker } from './Controls';
+import type { SprayEvent } from './Spray';
+import { familyAt, familyOf, groupShades, normalizeHex, recolour, rgbToHex, siteTheme, type Change, type Family, type Scanned, type Swatch } from './colorEngine';
+import { ArrowDown, ArrowUp, Copy, Moon, ScanSearch, Sun, X } from 'lucide-react';
+
+export type ScanResult={url:string;colors:Scanned[];note?:string};
+type View={id:string;url:string;image:string;controls:string[];colors:Scanned[];css:string};
+
+export async function post<T>(path:string,body:object):Promise<T>{
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:true});
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data)throw new Error(data?.message||`The scanner is not available (${response.status}).`);
+  return data as T;
+}
+
+/** A family's shades, light to dark. */
+export const Shades=({family,paint=h=>h}:{family:Family;paint?:(hex:string)=>string})=><span className="shades" aria-hidden="true">{family.shades.map(s=><i key={s.hex} title={`${s.role} ${s.hex}`} style={{background:paint(s.hex)}}/>)}</span>;
+
+/** A window onto the site as the server's browser sees it. Switch its theme, then scan that state. */
+export default function SitePreview({url,palette,onScan,onClose}:{url:string;palette:Swatch[];onScan:(r:ScanResult)=>void;onClose:()=>void}){
+  const [view,setView]=useState<View|null>(null),[busy,setBusy]=useState('Opening the website…'),[error,setError]=useState(''),[dark,setDark]=useState(false);
+  const [changes,setChanges]=useState<Change[]>([]),sent=useRef('[]');
+  const id=useRef('');
+  useEffect(()=>{
+    let gone=false;
+    const close=(open:string)=>{if(open)void post('/api/preview',{id:open,action:'close'}).catch(()=>{})};
+    // The delay skips the throwaway mount in React's strict mode, which would open a second browser.
+    const start=setTimeout(()=>post<View>('/api/preview',{url}).then(v=>{if(gone)close(v.id);else{id.current=v.id;setView(v)}},e=>{if(!gone)setError(e.message)}).finally(()=>{if(!gone)setBusy('')}),50);
+    const leave=()=>close(id.current);addEventListener('pagehide',leave);
+    return()=>{gone=true;clearTimeout(start);removeEventListener('pagehide',leave);leave();id.current=''};
+  },[url]);
+  const families=useMemo(()=>groupShades(view?.colors??[]),[view]),bases=families.map(f=>f.hex);
+  const changeFor=(f:Family)=>changes.find(c=>familyOf(c.from,bases)===f.hex);
+  const setFamily=(f:Family,to:string)=>{const from=changeFor(f)?.from??f.hex;setChanges(p=>[...p.filter(c=>c.from!==from),...(to===from?[]:[{from,to}])])};
+  const act=async(body:object,label:string)=>{
+    if(busy||!view)return;
+    setBusy(label);sent.current=JSON.stringify(changes);
+    try{setView(await post<View>('/api/preview',{id:view.id,changes,...body}));return true}
+    catch(e){toast.error(e instanceof Error?e.message:'The preview failed.')}
+    finally{setBusy('')}
+  };
+  // Dragging a picker changes colour constantly; repaint once it pauses and the last repaint is back.
+  const waiting=JSON.stringify(changes)!==sent.current;
+  useEffect(()=>{if(!view||busy||!waiting)return;const timer=setTimeout(()=>act({action:'recolour'},'Applying colours…'),250);return()=>clearTimeout(timer)});
+  const screen=useRef<HTMLDivElement>(null);
+  // Spraying the page recolours whichever colour was hit.
+  useEffect(()=>{
+    const el=screen.current!,hit=(event:Event)=>{
+      const img=el.querySelector('img');if(!img)return;
+      const {hex,x,y}=(event as SprayEvent).detail,r=img.getBoundingClientRect(),dot=document.createElement('canvas');dot.width=dot.height=1;
+      const ctx=dot.getContext('2d')!;ctx.drawImage(img,(x-r.left)/r.width*img.naturalWidth,(y-r.top)/r.height*img.naturalHeight,1,1,0,0,1,1);
+      const [red,g,b]=ctx.getImageData(0,0,1,1).data,family=familyAt(rgbToHex(red,g,b),families,changes);
+      if(family){setFamily(family,hex);toast(`${family.name} sprayed ${hex}`)}else toast('No page colour there. Try text, a button or the background.');
+    };
+    el.addEventListener('spray',hit);return()=>el.removeEventListener('spray',hit);
+  });
+  const usePalette=()=>{
+    const {background,text,primary,accent}=siteTheme(palette),hues=[...new Set([primary,accent,...palette.map(s=>s.hex)])];let n=0;
+    setChanges(families.map(f=>({from:f.hex,to:f.name.startsWith('Light')?background:f.name.startsWith('Dark')?text:hues[n++%hues.length]})));
+  };
+  const copyCss=async()=>{try{await navigator.clipboard.writeText(view!.css);toast.success('CSS variables copied',{description:`${view!.css.match(/^ {2}--/gm)?.length??0} variables, ready to paste into your stylesheet`})}catch{toast.error('Clipboard unavailable')}};
+  const click=(e:React.MouseEvent<HTMLImageElement>)=>{const r=e.currentTarget.getBoundingClientRect();void act({action:'click',x:(e.clientX-r.left)/r.width*1280,y:(e.clientY-r.top)/r.height*800},'Clicking…')};
+  const off=!!busy||!view;
+  return <section className="card preview" aria-label="Website preview">
+    <div className="preview-bar"><span className="preview-url mono">{view?.url??url}</span>
+      <button className="icon-button" disabled={off} aria-label="Scroll up" title="Scroll up" onClick={()=>act({action:'scroll',up:true},'Scrolling…')}><ArrowUp size={16}/></button>
+      <button className="icon-button" disabled={off} aria-label="Scroll down" title="Scroll down" onClick={()=>act({action:'scroll'},'Scrolling…')}><ArrowDown size={16}/></button>
+      <button className="button" disabled={off} onClick={async()=>{if(await act({action:'scheme',dark:!dark},'Switching…'))setDark(!dark)}}>{dark?<Sun size={15}/>:<Moon size={15}/>} {dark?'Light':'Dark'} device</button>
+      <button className="button primary" disabled={off||!view?.colors.length} onClick={()=>{onScan({url:view!.url,colors:view!.colors});toast.success('Colours scanned',{description:'They are listed below the preview.'})}}><ScanSearch size={15}/> Scan this view</button>
+      <button className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}><X size={16}/></button></div>
+    {!!view?.controls.length&&<div className="preview-controls" role="group" aria-label="Theme controls found on the page"><span>Found on the page</span>{view.controls.map(c=><button className="button" key={c} disabled={off} onClick={()=>act({action:'press',control:c},'Switching…')}>{c}</button>)}</div>}
+    {families.length>0&&<div className="recolour" role="group" aria-label="Recolour the website">
+      <div className="recolour-head"><p><strong>Recolour</strong> Change a colour, or spray the page with a can, and its shades follow.</p>
+        <button className="button" onClick={usePalette}>Use my palette</button>
+        <button className="button" disabled={!changes.length} onClick={()=>setChanges([])}>Reset</button>
+        <button className="button primary" disabled={off||waiting||!view?.css} onClick={copyCss}><Copy size={15}/> Copy CSS variables</button></div>
+      <ul>{families.map(f=>{const to=changeFor(f)?.to??f.hex;return <li key={f.hex}><ColourPicker value={to} label={`Recolour ${f.name.toLowerCase()}`} onChange={hex=>setFamily(f,hex)}/>
+        <div><strong>{f.name}</strong><Shades family={f} paint={hex=>recolour(hex,bases,changes)??hex}/></div>
+        <input key={to} className="mono" defaultValue={to} aria-label={`${f.name} HEX`} spellCheck={false} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const hex=normalizeHex(e.target.value);if(hex)setFamily(f,hex);else e.target.value=to}}/></li>})}</ul>
+    </div>}
+    <div className="preview-screen" ref={screen} data-sprayable aria-busy={!!busy}>{view&&<img src={view.image} width={1280} height={800} alt={`Current view of ${view.url}`} draggable={false} onClick={click}/>}</div>
+    <p className="preview-note" role="status">{busy||(view?'Click the page to use its own theme or palette switches, then recolour or scan it. It closes after 90 seconds without use.':'')}</p>
+    {error&&<p className="error-message" role="alert">{error}</p>}
+  </section>;
+}

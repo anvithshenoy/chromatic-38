@@ -1,0 +1,2 @@
+painted-brick.webp: "Painted Brick" from Poly Haven, CC0. https://polyhaven.com/a/painted_brick
+Converted to greyscale so the palette can tint it.

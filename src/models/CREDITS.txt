@@ -1,0 +1,2 @@
+spray-can.glb: "Spray Paint Bottles" from Poly Haven, CC0. https://polyhaven.com/a/spray_paint_bottles
+One of the two cans, repacked with WebP textures.

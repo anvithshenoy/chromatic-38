@@ -16,7 +16,8 @@ The 38% method is the signature feature, not the only supported rule. Do not red
 
 - React 18 + Vite + TypeScript.
 - Native CSS; do not introduce Tailwind.
-- `lucide-react` for icons.
+- `lucide-react` for icons, `motion` for animation, `three` for the hero (lazy-loaded), `react-router` 7 for routes (8 needs React 19).
+- `playwright-core` for the scanner service in `server/`.
 - Browser `localStorage` for the initial saved-palette library.
 - Pure colour math lives in `src/colorEngine.ts`.
 - UI lives in `src/App.tsx`; styling in `src/style.css`.
@@ -65,7 +66,7 @@ The 38% method is the signature feature, not the only supported rule. Do not red
 
 ## Website scanner — required production behaviour
 
-The current UI calls `POST /api/scan` with `{ "url": "https://..." }`. The API is intentionally not implemented in the static frontend. Implement it as a secure server-side service; do not attempt to fetch arbitrary websites directly from the browser because of CORS and security constraints.
+The current UI calls `POST /api/scan` with `{ "url": "https://..." }`. It is implemented in `server/` and mounted by Vite in dev and preview. Do not attempt to fetch arbitrary websites directly from the browser because of CORS and security constraints.
 
 ### Recommended scanner architecture
 - Nitro server route (for example `server/api/scan.post.ts`) or a dedicated Node service.
@@ -105,7 +106,7 @@ The current UI calls `POST /api/scan` with `{ "url": "https://..." }`. The API i
 
 ## UX and design direction
 
-- Matches the owner's portfolio (its Broadsheet edition): paper canvas, brick-red accent (sage in dark theme), KEMONE display, Schibsted Grotesk body, ginger for editorial asides, halftone texture, pill controls.
+- Deliberately distinct from the owner's portfolio: a dark light-stage, Instrument Sans and small radii. The interface takes its colours from the current palette (`interfaceTone`, contrast-checked), and a graffiti mode, on by default, puts it on a painted brick wall where a can sprays headings, swatches and frames on scroll. Body text and controls stay in Instrument Sans. The hero is a three.js scene of realistic objects painted with the palette; form controls are custom but keep native keyboard and screen-reader behaviour; motion uses `motion/react` layout morphs.
 - Strong typographic hierarchy; compact technical labels; large colour swatches.
 - Keep the interface feeling like a creative tool, not an admin dashboard.
 - Maintain keyboard support, visible focus states, semantic labels, and reduced-motion support.

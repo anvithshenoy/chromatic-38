@@ -1,0 +1,135 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { chromium, type Page } from 'playwright-core';
+import { hexToOklab, normalizeHex, oklabDistance } from '../src/colorEngine.ts';
+import { collectSamples, type Kind, type Sample } from './collect.ts';
+import { ScanError, parseTarget, proxyUrl, resolvePublic, startProxy } from './network.ts';
+
+const MAX_BODY = 4096;
+export const VIEW = { width: 1280, height: 800 };
+const MAX_CONCURRENT = 2, SCANS_PER_MINUTE = 10, MAX_COLOURS = 12;
+
+const WEIGHT: Record<Kind, number> = { page: 40, logo: 8, action: 6, link: 2, heading: 3, text: 1, surface: 2, border: 1, graphic: 1 };
+const ROLE: Record<Kind, string> = { page: 'Page background', logo: 'Brand / logo', action: 'Button / action', link: 'Link', heading: 'Heading text', text: 'Body text', surface: 'Surface', border: 'Border', graphic: 'Unclassified' };
+
+/** Clusters near-identical colours, ranks them and names a role. Samples come from the scanned page, so they are untrusted. */
+export function summarise(samples: unknown) {
+  const seen = new Map<string, { hex: string; count: number; score: number; kinds: Partial<Record<Kind, number>> }>();
+  for (const sample of Array.isArray(samples) ? samples.slice(0, 50_000) as Partial<Sample>[] : []) {
+    const hex = typeof sample?.hex === 'string' ? normalizeHex(sample.hex) : null, kind = sample?.kind;
+    if (!hex || typeof kind !== 'string' || !Object.hasOwn(WEIGHT, kind)) continue;
+    const entry = seen.get(hex) ?? { hex, count: 0, score: 0, kinds: {} };
+    // Neutrals dominate most pages by count, so saturated colours are weighted up.
+    const { a, b } = hexToOklab(hex);
+    const score = WEIGHT[kind] * (Math.hypot(a, b) > .04 ? 4 : 1);
+    entry.count++; entry.score += score; entry.kinds[kind] = (entry.kinds[kind] ?? 0) + WEIGHT[kind];
+    seen.set(hex, entry);
+  }
+  const clusters: (typeof seen extends Map<string, infer T> ? T : never)[] = [];
+  for (const entry of [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 500)) {
+    const near = clusters.find(c => oklabDistance(c.hex, entry.hex) < .02);
+    if (!near) { clusters.push(entry); continue; }
+    near.count += entry.count; near.score += entry.score;
+    for (const kind of Object.keys(entry.kinds) as Kind[]) near.kinds[kind] = (near.kinds[kind] ?? 0) + entry.kinds[kind]!;
+  }
+  return clusters.sort((x, y) => y.score - x.score).slice(0, MAX_COLOURS).map(({ hex, count, kinds }) => {
+    // The page background is measured directly, so it outranks roles inferred from how often a colour appears.
+    const top = kinds.page ? 'page' : (Object.keys(kinds) as Kind[]).sort((x, y) => kinds[y]! - kinds[x]!)[0];
+    return { hex, role: ROLE[top], count };
+  });
+}
+
+type Limits = { ms: number; bytes: number; requests: number; navigations: number };
+const SCAN: Limits = { ms: 30_000, bytes: 30e6, requests: 400, navigations: 5 };
+
+/** Opens a site in its own sandboxed browser. `run` rejects as soon as any limit is hit; `close` always ends the work. */
+export async function openSite(input: unknown, limits: Limits) {
+  const url = parseTarget(input);
+  await resolvePublic(url.hostname);
+  let fail!: (e: ScanError) => void;
+  const failed = new Promise<never>((_, reject) => { fail = reject; });
+  failed.catch(() => {});
+  const timer = setTimeout(() => fail(new ScanError('The website took too long.', 504)), limits.ms);
+  const proxy = await startProxy(limits.bytes, () => fail(new ScanError('That page is too large to scan.', 422)));
+  // A fresh browser per site: nothing is shared, and closing it always ends the work.
+  const launching = chromium.launch({
+    chromiumSandbox: true, timeout: SCAN.ms,
+    proxy: { server: proxyUrl(proxy), bypass: '<-loopback>' },
+    args: ['--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+  });
+  const run = <T>(work: Promise<T>) => { work.catch(() => {}); return Promise.race([work, failed]); };
+  const close = async () => {
+    clearTimeout(timer);
+    await launching.then(b => b.close()).catch(() => {});
+    proxy.close(); proxy.closeAllConnections();
+  };
+  const load = async () => {
+    const browser = await launching;
+    const context = await browser.newContext({ viewport: VIEW, acceptDownloads: false, serviceWorkers: 'block', colorScheme: 'light', reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    context.on('page', popup => { popup.close().catch(() => {}); });
+    let requests = 0, navigations = 0;
+    await context.route('**/*', route => {
+      const request = route.request();
+      const refused = ++requests > limits.requests || ['media', 'font'].includes(request.resourceType()) || (request.isNavigationRequest() && request.method() !== 'GET');
+      return refused ? route.abort() : route.continue();
+    });
+    page.on('framenavigated', frame => { if (frame === page.mainFrame() && ++navigations > limits.navigations) fail(new ScanError('That page redirects too many times.', 422)); });
+    const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 20_000 })
+      .catch(e => { console.error('[scan] navigation failed:', e); throw new ScanError('That website could not be loaded.', 502); });
+    if (response && response.status() >= 400) throw new ScanError(`The website refused the scan (HTTP ${response.status()}).`, 502);
+    await page.waitForLoadState('load', { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    return page;
+  };
+  try { return { page: await run(load()), run, close }; }
+  catch (e) { await close(); throw e; }
+}
+
+export const readColours = async (page: Page) => ({ url: page.url(), colors: summarise(await page.evaluate(collectSamples)) });
+
+export async function scan(input: unknown) {
+  const site = await openSite(input, SCAN);
+  try { return await site.run(readColours(site.page)); } finally { await site.close(); }
+}
+
+let active = 0, minute = 0;
+const hits = new Map<string, number>();
+// shortcut: in-memory limits keyed on the socket address, move to the gateway when running several instances or behind a reverse proxy
+export function countVisit(client: string) {
+  const now = Math.floor(Date.now() / 60_000);
+  if (now !== minute) { minute = now; hits.clear(); }
+  const used = (hits.get(client) ?? 0) + 1;
+  hits.set(client, used);
+  if (used > SCANS_PER_MINUTE) throw new ScanError('Too many scans. Try again in a minute.', 429);
+}
+
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  // Requiring JSON forces a CORS preflight, so other sites cannot trigger scans from a visitor's browser.
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new ScanError('Send the request as JSON.', 415);
+  let body = '';
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    body += chunk;
+    if (body.length > MAX_BODY) throw new ScanError('The request is too large.', 413);
+  }
+  try { return JSON.parse(body) ?? {}; } catch { throw new ScanError('The request is not valid JSON.'); }
+}
+
+/** Wraps an action as a JSON POST endpoint that only ever returns safe messages. */
+export const endpoint = (action: (body: Record<string, unknown>, client: string) => Promise<object>) => async (req: IncomingMessage, res: ServerResponse) => {
+  const send = (status: number, data: object) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(data)); };
+  try {
+    if (req.method !== 'POST') throw new ScanError('Use POST.', 405);
+    send(200, await action(await readBody(req), req.socket.remoteAddress ?? ''));
+  } catch (e) {
+    if (e instanceof ScanError) return send(e.status, { message: e.message });
+    console.error('[scan]', e);
+    send(500, { message: 'The scanner failed. Check the server log.' });
+  }
+};
+
+export const handleScan = endpoint(async (body, client) => {
+  countVisit(client);
+  if (active >= MAX_CONCURRENT) throw new ScanError('The scanner is busy. Try again shortly.', 503);
+  active++;
+  try { return await scan(body.url); } finally { active--; }
+});

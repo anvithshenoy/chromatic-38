@@ -38,6 +38,14 @@ export function hslToHex(h:number,s:number,l:number) {
   if(h<60)[r,g,b]=[c,x,0]; else if(h<120)[r,g,b]=[x,c,0]; else if(h<180)[r,g,b]=[0,c,x]; else if(h<240)[r,g,b]=[0,x,c]; else if(h<300)[r,g,b]=[x,0,c]; else [r,g,b]=[c,0,x];
   return rgbToHex((r+m)*255,(g+m)*255,(b+m)*255);
 }
+export function hexToHsv(hex:string):HSV {
+  const {h,s,l}=hexToHsl(hex),v=l+s*Math.min(l,1-l);
+  return {h,s:v?2*(1-l/v):0,v};
+}
+export function hsvToHex({h,s,v}:HSV) {
+  const l=v*(1-s/2),m=Math.min(l,1-l);
+  return hslToHex(h,m?(v-l)/m:0,l);
+}
 const rotate=(h:number,d:number)=>((h+d)%360+360)%360;
 export function generatePalette(baseInput:string, harmony:Harmony, size=5): Swatch[] {
   const base=normalizeHex(baseInput)||'#2477F2'; const {h,s,l}=hexToHsl(base);
@@ -59,4 +67,93 @@ export function contrastRatio(a:string,b:string){
   const lum=(hex:string)=>{const c=Object.values(hexToRgb(hex)).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
   const x=lum(a),y=lum(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
 }
+export function hexToOklab(hex:string){
+  const [r,g,b]=Object.values(hexToRgb(hex)).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+  const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+  return {L:.2104542553*l+.793617785*m-.0040720468*s,a:1.9779984951*l-2.428592205*m+.4505937099*s,b:.0259040371*l+.7827717662*m-.808675766*s};
+}
+export function oklabDistance(x:string,y:string){const p=hexToOklab(x),q=hexToOklab(y);return Math.hypot(p.L-q.L,p.a-q.a,p.b-q.b)}
+/** White or black always reaches 4.5:1; a softer near-black would not. */
+export const inkOn=(hex:string)=>contrastRatio(hex,'#FFFFFF')>=contrastRatio(hex,'#000000')?'#FFFFFF':'#000000';
+/** Maps a palette to website roles. Roles named by a scan are kept; anything missing is derived so that text stays readable. */
+export function siteTheme(colors:Swatch[]){
+  const role=(pattern:RegExp)=>colors.find(c=>pattern.test(c.role))?.hex;
+  const byLight=colors.map(c=>({hex:c.hex,...hexToHsl(c.hex)})).sort((x,y)=>x.l-y.l),dark=byLight[0],light=byLight[byLight.length-1];
+  const background=role(/page background/i)??hslToHex(light.h,Math.min(light.s,.5),.965);
+  const wanted=role(/text/i)??hslToHex(dark.h,Math.min(dark.s,.6),Math.min(dark.l,.13));
+  const text=contrastRatio(wanted,background)>=4.5?wanted:inkOn(background);
+  const primary=role(/button|brand|link/i)??colors[0].hex,p=hexToOklab(primary);
+  const shift=(hex:string)=>{const c=hexToOklab(hex);return Math.hypot(c.a-p.a,c.b-p.b)};
+  const accent=colors.reduce((best,c)=>shift(c.hex)>shift(best)?c.hex:best,primary);
+  return {background,text,primary,accent};
+}
+export type Tone={bg:string;fg:string;surface:string;surfaceStrong:string;primary:string;primaryHover:string;onPrimary:string};
+/** Chromatic 38's own colours, taken from the palette. The theme only sets how light the backgrounds are: `primary` is the palette's own colour in both. */
+export function interfaceTone(colors:readonly Swatch[],mode:'light'|'dark'):Tone {
+  const primary=colors[0].hex,{h,s,l}=hexToHsl(primary),dark=mode==='dark',tint=(sat:number,light:number)=>hslToHex(h,Math.min(s,sat),light),onPrimary=inkOn(primary);
+  return {bg:dark?tint(.5,.055):tint(.6,.94),fg:dark?tint(.4,.95):tint(.5,.08),surface:dark?tint(.4,.1):tint(.6,.985),surfaceStrong:dark?tint(.35,.18):tint(.45,.87),
+    primary,onPrimary,primaryHover:hslToHex(h,s,Math.min(1,Math.max(0,l+(onPrimary==='#FFFFFF'?-.06:.06))))};
+}
+export function toneCss(colors:readonly Swatch[]){
+  const rule=(selector:string,t:Tone)=>`${selector}{--bg:${t.bg};--fg:${t.fg};--surface:${t.surface};--surface-strong:${t.surfaceStrong};--primary:${t.primary};--primary-hover:${t.primaryHover};--on-primary:${t.onPrimary}}`;
+  return rule(':root',interfaceTone(colors,'light'))+rule('[data-theme=dark],.hero,.topbar[data-over-hero]',interfaceTone(colors,'dark')); // the hero stays dark
+}
 export function paletteCss(swatches:Swatch[]){return `:root {\n${swatches.map(s=>`  --color-${s.role.toLowerCase().replace(/[^a-z0-9]+/g,'-')}: ${s.hex};`).join('\n')}\n}\n`;}
+
+export type Scanned = { hex: string; role: string; count?: number };
+export type Family = { hex: string; name: string; shades: Scanned[] };
+export type Change = { from: string; to: string };
+const hueGap=(a:number,b:number)=>{const d=Math.abs(a-b)%360;return Math.min(d,360-d)};
+/** Lightness, chroma and hue in OKLCH. Below .025 chroma a colour reads as a grey, so its hue is ignored when grouping. */
+function lch(hex:string){const {L,a,b}=hexToOklab(hex),c=Math.hypot(a,b);return {l:L,c,h:(Math.atan2(b,a)*180/Math.PI+360)%360,neutral:c<.025}}
+/** The family a colour belongs to: greys split into light and dark, everything else goes to the nearest hue within 25 degrees. */
+export function familyOf(hex:string,families:readonly string[]):string|undefined {
+  const own=lch(hex);let best:string|undefined,gap=25;
+  for(const family of families){
+    const f=lch(family);if(f.neutral!==own.neutral)continue;
+    if(own.neutral){if((f.l>=.6)===(own.l>=.6))return family}
+    else if(hueGap(f.h,own.h)<gap){best=family;gap=hueGap(f.h,own.h)}
+  }
+  return best;
+}
+/** Groups shades of one colour. The first colour of a hue, normally the most prominent, stands for it. */
+export function groupShades(colors:readonly Scanned[]):Family[] {
+  const bases:string[]=[];for(const c of colors)if(!familyOf(c.hex,bases))bases.push(c.hex);
+  const used:Record<string,number>={};
+  return bases.map(hex=>{
+    const {l,h,neutral}=lch(hex);
+    const word=neutral?(l>=.6?'Light neutrals':'Dark neutrals'):[[12,'Pink'],[45,'Red'],[75,'Orange'],[115,'Yellow'],[175,'Green'],[215,'Teal'],[280,'Blue'],[325,'Purple'],[361,'Pink']].find(([end])=>h<(end as number))![1] as string;
+    used[word]=(used[word]??0)+1;
+    const shades=colors.filter(c=>familyOf(c.hex,bases)===hex).sort((x,y)=>hexToOklab(y.hex).L-hexToOklab(x.hex).L);
+    // Greys are anchored on their extreme, the page or text colour, rather than on a common mid grey.
+    return {hex:neutral?shades[l>=.6?0:shades.length-1].hex:hex,name:used[word]>1?`${word} ${used[word]}`:word,shades};
+  });
+}
+/** Moves one shade along with its family: same hue and strength as the new colour, and the same place between black and white. */
+export function shiftShade(shade:string,from:string,to:string){
+  if(shade===from)return to;
+  const s=lch(shade),f=lch(from),t=lch(to);
+  const l=s.l>=f.l?t.l+(1-t.l)*(f.l<1?(s.l-f.l)/(1-f.l):0):t.l*s.l/f.l;
+  const c=t.c*(f.neutral?1:Math.min(1.5,s.c/f.c)),a=c*Math.cos(t.h*Math.PI/180),b=c*Math.sin(t.h*Math.PI/180);
+  const x=(l+.3963377774*a+.2158037573*b)**3,y=(l-.1055613458*a-.0638541728*b)**3,z=(l-.0894841775*a-1.291485548*b)**3;
+  const channel=(v:number)=>255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055);
+  return rgbToHex(channel(4.0767416621*x-3.3077115913*y+.2309699292*z),channel(-1.2684380046*x+2.6097574011*y-.3413193965*z),channel(-.0041960863*x-.7034186147*y+1.707614701*z));
+}
+/** The new colour for `hex`, or undefined when its family was not changed. */
+export function recolour(hex:string,families:readonly string[],changes:readonly Change[]):string|undefined {
+  const family=familyOf(hex,families),change=family&&changes.find(c=>familyOf(c.from,families)===family);
+  return change?shiftShade(hex,change.from,change.to):undefined;
+}
+/** The family a pixel of the recoloured page belongs to. */
+export function familyAt(hex:string,families:readonly Family[],changes:readonly Change[]):Family|undefined {
+  const bases=families.map(f=>f.hex),painted=bases.map(b=>recolour(b,bases,changes)??b),hit=familyOf(hex,painted);
+  return hit?families[painted.indexOf(hit)]:undefined;
+}
+/** The site's own variables with their new values, then named tokens for changed families that no variable covers. */
+export function overrideCss(variables:readonly(readonly [name:string,from:string,to:string])[],families:readonly Family[],changes:readonly Change[]){
+  const bases=families.map(f=>f.hex),covered=new Set(variables.map(v=>familyOf(v[1].slice(0,7),bases)));
+  const tokens=families.filter(f=>!covered.has(f.hex)).flatMap(f=>f.shades.flatMap((s,i)=>{const to=recolour(s.hex,bases,changes);return to?[`  --${f.name.toLowerCase().replace(/ /g,'-')}-${i+1}: ${to}; /* was ${s.hex} */`]:[]}));
+  const own=variables.map(([name,from,to])=>`  ${name}: ${to}; /* was ${from} */`);
+  if(own.length&&tokens.length)tokens.unshift('  /* Written directly in the site\'s CSS, so these names are new */');
+  return own.length||tokens.length?`:root {\n${[...own,...tokens].join('\n')}\n}\n`:'';
+}
