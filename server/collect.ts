@@ -144,3 +144,46 @@ export function repaint(next?: { colours: Record<string, string>; variables: Rec
   document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== freeze);
   return listed;
 }
+
+/** Text and the solid colour behind it, for contrast checks. Runs inside the scanned page. */
+export function textPairs(): { text: number[]; background: number[]; large: boolean; count: number; sample: string }[] {
+  type Rgba = [number, number, number, number];
+  const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!, parsed = new Map<string, Rgba>();
+  const parse = (css: string): Rgba => {
+    let rgba = parsed.get(css);
+    if (!rgba) {
+      ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = 'transparent'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      parsed.set(css, rgba = [r, g, b, a / 255]);
+    }
+    return rgba;
+  };
+  const over = (top: Rgba, under: Rgba): Rgba => [0, 1, 2].map(i => Math.round(top[i] * top[3] + under[i] * (1 - top[3]))).concat(1) as Rgba;
+  const known = new Map<Element, Rgba | null>();
+  // null: an image or gradient is behind the text, so there is no single colour to compare with.
+  const behind = (el: Element | null): Rgba | null => {
+    if (!el) return [255, 255, 255, 1];
+    let value = known.get(el);
+    if (value === undefined) {
+      const style = getComputedStyle(el), own = parse(style.backgroundColor);
+      if (style.backgroundImage !== 'none') value = null;
+      else if (own[3] === 1) value = own;
+      else { const under = behind(el.parentElement); value = under && over(own, under); }
+      known.set(el, value);
+    }
+    return value;
+  };
+  const pairs = new Map<string, { text: number[]; background: number[]; large: boolean; count: number; sample: string }>();
+  for (const el of [...document.body.querySelectorAll('*')].slice(0, 5000)) {
+    if (!(el instanceof HTMLElement)) continue;
+    const words = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent ?? '').join(' ').replace(/\s+/g, ' ').trim();
+    if (!words || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const box = el.getBoundingClientRect(), background = behind(el);
+    if (box.width < 2 || box.height < 2 || !background) continue;
+    const style = getComputedStyle(el), size = parseFloat(style.fontSize), large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+    const text = over(parse(style.color), background), key = [text, background, large].join();
+    const pair = pairs.get(key);
+    if (pair) pair.count++; else pairs.set(key, { text: text.slice(0, 3), background: background.slice(0, 3), large, count: 1, sample: words.slice(0, 40) });
+  }
+  return [...pairs.values()].sort((a, b) => b.count - a.count).slice(0, 60);
+}

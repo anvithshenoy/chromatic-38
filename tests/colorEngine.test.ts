@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contrastRatio, interfaceTone, rgbToHex, hexToRgb, familyAt, familyOf, generatePalette, groupShades, HARMONIES, hexToHsv, hsvToHex, inkOn, overrideCss, recolour, shiftShade, siteTheme } from '../src/colorEngine.ts';
+import { contrastIssues, decodeRecipe, encodeRecipe, EXPORTS, exportPalette, contrastRatio, interfaceTone, rgbToHex, hexToRgb, familyAt, familyOf, generatePalette, groupShades, HARMONIES, hexToHsv, hsvToHex, inkOn, overrideCss, recolour, shiftShade, siteTheme } from '../src/colorEngine.ts';
 
 test('contrastRatio matches WCAG reference values', () => {
   assert.equal(contrastRatio('#000000', '#FFFFFF').toFixed(2), '21.00');
@@ -64,4 +64,33 @@ test('the interface stays readable in every palette it takes its colours from', 
       assert.equal(t.primary, generatePalette(base, id, 5)[0].hex);
       for (const fill of [t.primary, t.primaryHover]) assert.ok(contrastRatio(t.onPrimary, fill) >= 4.5, `button label, ${at}`);
     }
+});
+
+test('a palette survives its link, and bad links fall back', () => {
+  const recipe = { base: '#C2410C', harmony: 'triadic' as const, size: 6, locks: { 1: '#00FF00', 4: '#123456' } };
+  assert.deepEqual(decodeRecipe(encodeRecipe(recipe)), recipe);
+  assert.equal(decodeRecipe(''), null);
+  assert.equal(decodeRecipe('base=javascript:alert(1)'), null);
+  assert.deepEqual(decodeRecipe('base=C2410C&rule=nope&size=999&lock=9-000000.1-zzz'), { base: '#C2410C', harmony: 'chromatic38', size: 5, locks: {} });
+});
+
+test('every export holds every colour, under its own name', () => {
+  const colors = [...generatePalette('#2477F2', 'monochromatic', 5), { role: 'Main', hex: '#010203' }, { role: 'Main', hex: '#040506' }];
+  for (const { value } of EXPORTS) {
+    const out = exportPalette(value, colors, { base: '#2477F2', harmony: 'monochromatic', size: 5, locks: {} });
+    if (value !== 'shadcn') for (const c of colors) assert.ok(out.includes(c.hex), `${value} ${c.hex}`);
+    if (value === 'figma' || value === 'json') assert.ok(JSON.parse(out));
+    else assert.equal(out.split('{').length, out.split('}').length);
+    if (value === 'figma') assert.equal(Object.keys(JSON.parse(out).color).length, colors.length);
+  }
+});
+
+test('a recolour that hides text is reported with a fix that works', () => {
+  const families = groupShades([{ hex: '#FFFFFF', role: 'x' }, { hex: '#111111', role: 'x' }, { hex: '#963426', role: 'x' }]);
+  const pairs = [{ text: '#FFFFFF', background: '#963426', large: false, count: 3, sample: 'Buy' }, { text: '#111111', background: '#FFFFFF', large: false, count: 9, sample: 'Body' }];
+  assert.deepEqual(contrastIssues(pairs, families, []), []);
+  assert.deepEqual(contrastIssues(pairs, families, [{ from: '#963426', to: '#1D4ED8' }]), []);
+  const changes = [{ from: '#963426', to: '#B1F224' }], [issue, ...rest] = contrastIssues(pairs, families, changes);
+  assert.equal(issue.sample, 'Buy'); assert.equal(rest.length, 0); assert.ok(issue.ratio < 4.5 && issue.fix);
+  assert.deepEqual(contrastIssues(pairs, families, [issue.fix!]), []);
 });

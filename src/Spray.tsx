@@ -1,11 +1,15 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Eraser, SprayCan as CanIcon, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { Eraser, ImageDown, SprayCan as CanIcon, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import type { Draw } from './CanModel';
-import { addLayer, addSpot, lift, runDrips, spray, spraySpots, wipe } from './paint';
+import { addLayer, addSpot, beginStroke, lift, runDrips, spray, spraySpots, undoStroke, wipe } from './paint';
+import { hiss, rattle } from './sound';
+import { saveWall } from './wall';
 import { inkOn, type Swatch } from './colorEngine';
 
 const CanModel=lazy(()=>import('./CanModel'));
+const NOZZLES=[{size:.5,label:'Fine'},{size:1,label:'Medium'},{size:2,label:'Wide'}];
 const TARGET={x:40,y:84},CENTRE={x:138,y:205}; // where the pointer and the dock hold the 320px can canvas
 export type Tool={x:number;y:number;down:boolean};
 /** Sent to an element marked `data-sprayable`, which takes the colour itself instead of being painted over. */
@@ -37,12 +41,12 @@ export function Tag({children,colour,index}:{children:string;colour:string;index
 export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[];held:number|null;onHold:(index:number|null)=>void;hidden:boolean;tool:RefObject<Tool>}){
   const still=!!useReducedMotion(),[scrolled,setScrolled]=useState<number|null>(null),index=(held??scrolled??0)%palette.length,swatch=palette[index];
   const graffiti=useContext(Graffiti),[early,setEarly]=useState(false); // over the hero the can loads just after the hero has
-  const carrier=useRef<HTMLDivElement>(null),draw=useRef<Draw|null>(null),now=useRef({held:false,hex:swatch.hex,still});
-  now.current={held:held!==null,hex:swatch.hex,still};
-  const state=useRef({spot:{x:0,y:0},born:0,frame:0,last:0,x:-1,y:0,grip:0,lean:0,working:0});
+  const carrier=useRef<HTMLDivElement>(null),draw=useRef<Draw|null>(null),[nozzle,setNozzle]=useState(1),[sound,setSound]=useState(false);
+  const now=useRef({held:false,hex:swatch.hex,still,nozzle,sound});now.current={held:held!==null,hex:swatch.hex,still,nozzle,sound};
+  const state=useRef({spot:{x:0,y:0},born:0,loud:false,frame:0,last:0,x:-1,y:0,grip:0,lean:0,working:0});
 
   const tick=useCallback((time:number)=>{
-    const s=state.current,t=tool.current!,{held,hex,still}=now.current,seconds=s.last?Math.min(.05,(time-s.last)/1000):.016;s.frame=0;s.last=time;
+    const s=state.current,t=tool.current!,{held,hex,still,nozzle,sound}=now.current,seconds=s.last?Math.min(.05,(time-s.last)/1000):.016;s.frame=0;s.last=time;
     s.born||=time;
     const ready=!!draw.current||time-s.born>5000,out=!held&&!still,spot=ready?spraySpots(seconds,out&&draw.current?s:null):null,on=out&&!!spot?.on;
     if(spot&&out){s.working=time+260;s.spot=spot;setScrolled(spot.index)}
@@ -56,7 +60,8 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     const size=.4+.6*s.grip,ax=CENTRE.x+(TARGET.x-CENTRE.x)*s.grip,ay=CENTRE.y+(TARGET.y-CENTRE.y)*s.grip,spraying=held&&t.down;
     const el=carrier.current;
     if(el){el.style.transform=`translate3d(${s.x-ax*size}px,${s.y-ay*size}px,0) scale(${size})`;el.toggleAttribute('data-spraying',spraying||on);el.toggleAttribute('data-working',working)}
-    if(spraying&&!document.elementsFromPoint(t.x,t.y).some(e=>e.closest('[data-sprayable]')))spray(t.x,t.y,hex,seconds);else lift();
+    if(spraying&&!document.elementsFromPoint(t.x,t.y).some(e=>e.closest('[data-sprayable]')))spray(t.x,t.y,hex,seconds,nozzle);else lift();
+    if(sound||s.loud){const loud=sound&&(spraying||on);if(loud!==s.loud){hiss(loud);s.loud=loud}}
     const wet=runDrips(seconds),busy=draw.current?.({held:s.grip,lean:s.lean,spraying:spraying||on,still,seconds});
     if(!near||spraying||wet||busy||spot||working||!ready)s.frame=requestAnimationFrame(tick);else s.last=0;
   },[tool]);
@@ -71,17 +76,29 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     if(held!==null&&hidden)Object.assign(state.current,{x:tool.current!.x,y:tool.current!.y}); // picked up in the hero: start under the pointer
     tool.current!.down=false;wake();
     if(held===null)return;
-    const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onHold(null)};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);
+    if(now.current.sound)rattle();
+    if(matchMedia('(pointer:coarse)').matches)toast('Drag to spray. Use two fingers to scroll.',{id:'two-fingers'});
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onHold(null);else if(e.key.toLowerCase()==='z'&&(e.ctrlKey||e.metaKey)){e.preventDefault();undoStroke()}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);
   },[held===null]);
   useEffect(wake,[wake,hidden,swatch.hex]);
 
-  const point=(e:React.PointerEvent)=>{Object.assign(tool.current!,{x:e.clientX,y:e.clientY});wake()};
+  const fingers=useRef(new Map<number,number>()),began=useRef(0);
+  const point=(e:React.PointerEvent)=>{
+    const y=fingers.current.get(e.pointerId);if(y!==undefined)fingers.current.set(e.pointerId,e.clientY);
+    if(fingers.current.size>1){if(y!==undefined)scrollBy({top:(y-e.clientY)/fingers.current.size,behavior:'instant'});return}
+    Object.assign(tool.current!,{x:e.clientX,y:e.clientY});wake()};
   const press=(e:React.PointerEvent<HTMLDivElement>)=>{
     if(e.button)return;
-    e.currentTarget.setPointerCapture(e.pointerId);point(e);tool.current!.down=true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if(e.pointerType==='touch')fingers.current.set(e.pointerId,e.clientY);
+    if(fingers.current.size>1){ // the first finger was the start of a scroll, not a stroke
+      if(tool.current!.down&&e.timeStamp-began.current<300)undoStroke();
+      tool.current!.down=false;wake();return;
+    }
+    beginStroke();began.current=e.timeStamp;point(e);tool.current!.down=true;
     document.elementsFromPoint(e.clientX,e.clientY).map(el=>el.closest('[data-sprayable]')).find(Boolean)?.dispatchEvent(new CustomEvent('spray',{detail:{hex:swatch.hex,x:e.clientX,y:e.clientY}}));
   };
-  const release=()=>{tool.current!.down=false;wake()};
+  const release=(e:React.PointerEvent)=>{fingers.current.delete(e.pointerId);tool.current!.down=false;wake()};
   return <>
     {held!==null&&<div className="spray-area" onPointerMove={point} onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}/>}
     <button className="spray-dock" data-hidden={hidden||held!==null||undefined} tabIndex={held===null?0:-1} aria-label="Pick up the spray can" title="Pick up the spray can" onClick={e=>{if(e.detail)Object.assign(tool.current!,{x:e.clientX,y:e.clientY});else Object.assign(tool.current!,{x:innerWidth/2,y:innerHeight/2});onHold(index)}}><CanIcon size={22}/></button>
@@ -90,7 +107,12 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     </div>
     <AnimatePresence>{held!==null&&<motion.div className="spray-bar" role="toolbar" aria-label="Spray paint" initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2}}>
       {palette.map((s,i)=><button key={i} className="spray-swatch" aria-pressed={i===index} aria-label={`Spray ${s.role} ${s.hex}`} title={`${s.role} ${s.hex}`} style={{background:s.hex,color:inkOn(s.hex)}} onClick={()=>onHold(i)}/>)}
-      <button className="button" onClick={()=>{wipe();wake()}}><Eraser size={15}/> Wipe</button><button className="button" onClick={()=>onHold(null)}><X size={15}/> Put back</button>
+      <span className="nozzles" role="group" aria-label="Nozzle">{NOZZLES.map(n=><button key={n.size} className="icon-button" aria-pressed={n.size===nozzle} aria-label={`${n.label} nozzle`} title={`${n.label} nozzle`} onClick={()=>setNozzle(n.size)}><i style={{width:7+n.size*6,height:7+n.size*6}}/></button>)}</span>
+      <button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" onClick={()=>{if(!undoStroke())toast('Nothing to undo')}}><Undo2 size={17}/></button>
+      <button className="icon-button" aria-label="Wipe" title="Wipe your paint" onClick={()=>{wipe();wake()}}><Eraser size={17}/></button>
+      <button className="icon-button" aria-label="Save as image" title="Save the wall as an image" onClick={()=>saveWall().then(()=>toast.success('Wall saved as an image'),()=>toast.error('The image could not be saved'))}><ImageDown size={17}/></button>
+      <button className="icon-button" aria-pressed={sound} aria-label="Sound" title="Sound" onClick={()=>{if(!sound)rattle();setSound(!sound);wake()}}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
+      <button className="button" onClick={()=>onHold(null)}><X size={15}/> Put back</button>
     </motion.div>}</AnimatePresence>
   </>;
 }

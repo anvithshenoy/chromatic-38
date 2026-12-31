@@ -12,6 +12,10 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - Sample website preview in three templates, coloured by the current palette or by a scan, with contrast checks.
 - 3D hero: one realistic spray can per swatch, painted and labelled with its colour. The cans unfold on load, turn when the palette changes and tilt with the pointer.
 - Spray paint: click a hero can, or the one docked in the corner of every page, and drag to paint. Paint sticks to the page and is lost on reload. Spraying the scanner preview recolours the colour you hit instead.
+- The palette is kept in the address, so a link or a reload brings it back, locked colours included.
+- Exports: CSS, CSS for light and dark, Tailwind v4, shadcn/ui, Figma design tokens and JSON.
+- Recoloured previews can be compared with the original, and warn about text that became hard to read, with a colour that fixes it.
+- Spray tools: three nozzles, undo (Ctrl+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
 - Light and dark themes that take their colours from the current palette, with contrast kept to WCAG AA.
 - Graffiti mode (on by default, switch in the header and footer): a painted brick wall and hand-tagged headings. As you scroll, the can sprays set places: headings, swatches, the sample site's frame and the rule names. When the palette changes, it sprays the new colours over the old ones. With reduced motion they are already painted. The clean look has none of this.
 - Responsive layout and keyboard shortcut (`Space`) for a random base colour.
@@ -32,7 +36,17 @@ npm run preview   # serves dist/ and the scan API, for checking locally
 npm run scanner   # the scan API alone, on PORT (default 8787)
 ```
 
-`dist/` can go on any static host with two rules: rewrite unknown paths to `index.html` (routes are `/`, `/scanner` and `/library`), and forward `/api/scan` and `/api/preview` to the `npm run scanner` service.
+`dist/` can go on any static host. `vercel.json` already sends unknown paths to `index.html`, so `/scanner` and `/library` open directly.
+
+### Hosting the scanner
+
+Static hosting cannot scan: the scanner runs a real browser and keeps previews open between requests. Without it the site says scanning is not switched on. To add it:
+
+1. Run the `Dockerfile` on a container host, as **one** instance with at least 2 GB of memory. Previews and rate limits live in memory, so several instances would lose them.
+2. Chromium's sandbox must stay on, and it needs unprivileged user namespaces. If the browser does not start, allow those on the host (for Docker, a seccomp profile that permits them) rather than turning the sandbox off.
+3. Put its address first in `vercel.json`, before the existing rewrite:
+   `{ "source": "/api/:path*", "destination": "https://YOUR-SCANNER/api/:path*" }`
+4. Set `TRUSTED_PROXIES` to the number of proxies that add to `X-Forwarded-For` (2 for Vercel plus one load balancer), so rate limits count visitors rather than the proxy. A visitor who finds the container's own address can then forge theirs, so restrict who can reach it, for example with the host's firewall.
 
 ## Tests
 
@@ -69,6 +83,8 @@ src/
   Spray.tsx        The can you hold: dock, pointer and toolbar
   CanModel.tsx     Its three.js canvas
   can.ts           Can model, paint shader and studio light, shared with the hero
+  wall.ts          Saves the wall as an image
+  sound.ts         Hiss and rattle
   paint.ts         Paint strokes, drips and the places the can sprays by itself
   textures/        Painted brick (Poly Haven, CC0; see CREDITS.txt)
   Controls.tsx     Custom select and colour picker

@@ -18,7 +18,7 @@ export default function CanModel({swatch,draw,wake}:{swatch:Swatch;draw:MutableR
     const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(2*Math.atan(BOX/2/1200)*180/Math.PI,1,1,20),room=studioLight(renderer);
     const px=1200/7;camera.position.z=7;scene.environment=room.texture;scene.environmentIntensity=.8;
     const key=new THREE.DirectionalLight('#fff4e6',2.4);key.position.set(-3,4,5);scene.add(key);
-    loadCan().then(loaded=>{
+    loadCan().then(async loaded=>{
       if(gone)return loaded.dispose();
       const skin=paintable(loaded.source),pivot=new THREE.Group(),can=new THREE.Group(),plastic=new THREE.MeshStandardMaterial({color:'#e9e9e6',roughness:.45});
       // The model has nothing under its cap, so the valve is added here.
@@ -29,6 +29,9 @@ export default function CanModel({swatch,draw,wake}:{swatch:Swatch;draw:MutableR
       const paint=new THREE.Color(),ink=new THREE.Color();
       change.current=()=>{const s=latest.current;paint.set(s.hex);ink.set(inkOn(s.hex));skin.print(s);wake()};
       change.current();skin.uniforms.uPaint.value.copy(paint);skin.uniforms.uInk.value.copy(ink);
+      free=()=>{skin.dispose();can.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();(o.material as THREE.Material).dispose()}});loaded.dispose()};
+      await renderer.compileAsync(scene,camera); // off the main thread where the browser can
+      if(gone)return;
       draw.current=({held,lean,spraying,still,seconds})=>{
         const ease=still?1:1-Math.exp(-seconds*9),{uPaint,uInk,uCap}=skin.uniforms;
         uPaint.value.lerp(paint,ease);uInk.value.lerp(ink,ease);
@@ -41,7 +44,6 @@ export default function CanModel({swatch,draw,wake}:{swatch:Swatch;draw:MutableR
         renderer.render(scene,camera);
         return moving;
       };
-      free=()=>{skin.dispose();can.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();(o.material as THREE.Material).dispose()}});loaded.dispose()};
       canvas.current!.dataset.ready='';wake();
     }).catch(e=>console.error('The spray can could not be loaded.',e));
     return()=>{gone=true;draw.current=change.current=null;free();room.dispose();renderer.dispose()};

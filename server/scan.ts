@@ -94,7 +94,12 @@ export async function scan(input: unknown) {
 
 let active = 0, minute = 0;
 const hits = new Map<string, number>();
-// shortcut: in-memory limits keyed on the socket address, move to the gateway when running several instances or behind a reverse proxy
+/** The visitor's address. Behind proxies it is the entry the outermost trusted one added; anything further left can be forged. */
+export function clientOf(req: Pick<IncomingMessage, 'headers' | 'socket'>, proxies = Number(process.env.TRUSTED_PROXIES) || 0) {
+  const chain = String(req.headers['x-forwarded-for'] ?? '').split(',').map(s => s.trim()).filter(Boolean);
+  return (proxies > 0 && chain.at(-proxies)) || req.socket.remoteAddress || '';
+}
+// shortcut: in-memory limits, move them to a shared store when running several instances
 export function countVisit(client: string) {
   const now = Math.floor(Date.now() / 60_000);
   if (now !== minute) { minute = now; hits.clear(); }
@@ -119,7 +124,7 @@ export const endpoint = (action: (body: Record<string, unknown>, client: string)
   const send = (status: number, data: object) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(data)); };
   try {
     if (req.method !== 'POST') throw new ScanError('Use POST.', 405);
-    send(200, await action(await readBody(req), req.socket.remoteAddress ?? ''));
+    send(200, await action(await readBody(req), clientOf(req)));
   } catch (e) {
     if (e instanceof ScanError) return send(e.status, { message: e.message });
     console.error('[scan]', e);

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { Toaster, toast } from 'sonner';
 import { AnimatePresence, motion, MotionConfig, useMotionValueEvent, useScroll } from 'motion/react';
-import { ArrowUp, Check, Brush, Copy, Download, ExternalLink, Lock, LockOpen, Moon, ScanSearch, Shuffle, Sun, Trash2 } from 'lucide-react';
-import { contrastRatio, generatePalette, groupShades, HARMONIES, inkOn, normalizeHex, paletteCss, toneCss, type Harmony, type Swatch } from './colorEngine';
+import { ArrowUp, Check, Brush, Copy, Download, ExternalLink, Link as LinkIcon, Lock, LockOpen, Moon, ScanSearch, Shuffle, Sun, Trash2 } from 'lucide-react';
+import { contrastRatio, generatePalette, groupShades, HARMONIES, inkOn, normalizeHex, decodeRecipe, encodeRecipe, EXPORTS, exportPalette, toneCss, type ExportFormat, type Harmony, type Recipe, type Swatch } from './colorEngine';
 import Sampler from './Sampler';
 import Spray, { Graffiti, PaintLayer, Sprayed, Tag, type Tool } from './Spray';
 import SitePreview, { post, Shades, type ScanResult } from './SitePreview';
@@ -14,7 +14,9 @@ import './style.css';
 type Saved = { id:string; name:string; harmony:Harmony; base:string; colors:Swatch[]; createdAt:number };
 const PAGES=[{path:'/',label:'Generator'},{path:'/scanner',label:'Scanner'},{path:'/library',label:'Library'}] as const;
 const STORAGE_KEY='chromatic38-library-v2';
-const initialBase='#2477F2';
+const FALLBACK:Recipe={base:'#2477F2',harmony:'chromatic38',size:5,locks:{}},PALETTE_KEY='chromatic38-palette';
+/** The palette in the link, or else the last one used here. */
+const readRecipe=()=>{try{return decodeRecipe(location.search)??decodeRecipe(localStorage.getItem(PALETTE_KEY)??'')??FALLBACK}catch{return FALLBACK}};
 const spring={type:'spring',duration:.6,bounce:.14} as const;
 const readSaved=():Saved[]=>{try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}catch{return []}};
 
@@ -38,9 +40,9 @@ export default function App(){
   const toggleTheme=()=>{const next=theme==='dark'?'light':'dark';setTheme(next);document.documentElement.dataset.theme=next;try{localStorage.setItem('chromatic38-theme',next)}catch{/* storage blocked: theme lasts for this visit */}};
   const [graffiti,setGraffiti]=useState(document.documentElement.dataset.look==='graffiti');
   const toggleLook=()=>{const next=graffiti?'clean':'graffiti';setGraffiti(!graffiti);document.documentElement.dataset.look=next;try{localStorage.setItem('chromatic38-look',next)}catch{/* storage blocked: lasts for this visit */}};
-  const [base,setBase]=useState(initialBase); const [hexInput,setHexInput]=useState(initialBase);
-  const [harmony,setHarmony]=useState<Harmony>('chromatic38'); const [size,setSize]=useState(5);
-  const [locks,setLocks]=useState<Record<number,string>>({}); const [saved,setSaved]=useState<Saved[]>(readSaved);
+  const [first]=useState(readRecipe),[base,setBase]=useState(first.base); const [hexInput,setHexInput]=useState(first.base);
+  const [harmony,setHarmony]=useState<Harmony>(first.harmony); const [size,setSize]=useState(first.size);
+  const [locks,setLocks]=useState<Record<number,string>>(first.locks); const [saved,setSaved]=useState<Saved[]>(readSaved);
   const [scanUrl,setScanUrl]=useState(''); const [scanBusy,setScanBusy]=useState(false); const [scanError,setScanError]=useState(''); const [scanResult,setScanResult]=useState<ScanResult|null>(null);
   const [previewUrl,setPreviewUrl]=useState('');
   const [scanMode,setScanMode]=useState<'live'|'demo'>('live');
@@ -54,8 +56,19 @@ export default function App(){
   const copy=async(v:string)=>{try{await navigator.clipboard.writeText(v);notify(`${v} copied`)}catch{notify('Clipboard unavailable')}};
   const savePalette=()=>{const item:Saved={id:crypto.randomUUID(),name:`${HARMONIES.find(x=>x.id===harmony)?.name} · ${base}`,harmony,base,colors:palette,createdAt:Date.now()};setSaved(p=>[item,...p].slice(0,60));notify('Palette saved to your library')};
   const exportFile=(name:string,content:string,type:string)=>{const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)};
-  const exportCss=()=>exportFile('chromatic-palette.css',paletteCss(palette),'text/css');
-  const exportJson=()=>exportFile('chromatic-palette.json',JSON.stringify({base,harmony,colors:palette},null,2),'application/json');
+  const recipe:Recipe={base,harmony,size,locks},link=encodeRecipe(recipe);
+  // Kept in the address, so a reload or a copied address brings the palette back. Paused, because Safari limits how often it may change.
+  useEffect(()=>{
+    const timer=setTimeout(()=>{
+      try{localStorage.setItem(PALETTE_KEY,link)}catch{/* storage blocked: the address still has it */}
+      if(location.pathname==='/'&&(window.location.search||link!==encodeRecipe(FALLBACK)))history.replaceState(history.state,'',`/?${link}${window.location.hash}`);
+    },300);
+    return()=>clearTimeout(timer);
+  },[link,location]);
+  const share=async()=>{try{await navigator.clipboard.writeText(`${window.location.origin}/?${link}#studio`);toast.success('Link copied',{description:'It opens this exact palette.'})}catch{notify('Clipboard unavailable')}};
+  const [format,setFormat]=useState<ExportFormat>('css'),exported=()=>exportPalette(format,palette,recipe);
+  const copyExport=async()=>{try{await navigator.clipboard.writeText(exported());toast.success(`${EXPORTS.find(f=>f.value===format)!.label} copied`)}catch{notify('Clipboard unavailable')}};
+  const download=()=>{const file=EXPORTS.find(f=>f.value===format)!.file;exportFile(file,exported(),file.endsWith('json')?'application/json':'text/css')};
   const generateRandom=()=>{const c='#'+Math.floor(Math.random()*0xffffff).toString(16).padStart(6,'0').toUpperCase();applyBase(c)};
   const readUrl=()=>{
     const typed=scanUrl.trim(),url=/^[a-z][a-z\d+.-]*:\/\//i.test(typed)?typed:`https://${typed}`;
@@ -97,7 +110,8 @@ export default function App(){
           <p className="rule-note"><strong>{rule?.name}</strong> {rule?.description}</p>
         </div>
         <div className="swatch-grid" style={{'--swatch-count':palette.length} as React.CSSProperties}><AnimatePresence initial={false} mode="popLayout">{palette.map((s,i)=><motion.article layout transition={spring} initial={{opacity:0,scale:.9}} animate={{opacity:1,scale:1}} exit={{opacity:0,scale:.9}} className="swatch-card" key={i}><motion.button className="swatch" layoutId={carried[i]??`swatch-${i}`} transition={spring} initial={false} animate={{backgroundColor:graffiti?`${s.hex}00`:s.hex,borderRadius:locks[i]?72:14}} style={{color:inkOn(s.hex)}} onClick={()=>copy(s.hex)} aria-label={`Copy ${s.role} ${s.hex}`}><Sprayed colour={s.hex} index={i}/><span className="swatch-copy"><Copy size={14}/> Copy</span></motion.button><div className="swatch-details"><div><h3>{s.role}</h3><span className="mono">{s.hex}</span></div><button className="icon-button" aria-pressed={!!locks[i]} aria-label={`${locks[i]?'Unlock':'Lock'} ${s.role}`} title={locks[i]?'Unlock colour':'Lock colour'} onClick={()=>setLocks(p=>{const n={...p};if(n[i])delete n[i];else n[i]=s.hex;return n})}>{locks[i]?<Lock size={15}/>:<LockOpen size={15}/>}</button></div><p className="contrast-note mono">{contrastRatio(s.hex,'#FFFFFF').toFixed(2)}:1 on white</p></motion.article>)}</AnimatePresence></div>
-        <div className="button-row"><button className="button primary" onClick={savePalette}><Check size={15}/> Save palette</button><button className="button" onClick={exportCss}><Download size={15}/> Export CSS</button><button className="button" onClick={exportJson}><Download size={15}/> Export JSON</button></div>
+        <div className="button-row"><button className="button primary" onClick={savePalette}><Check size={15}/> Save palette</button><button className="button" onClick={share}><LinkIcon size={15}/> Copy link</button>
+          <div className="export"><Select label="Export as" value={format} options={EXPORTS} onChange={setFormat}/><button className="button" onClick={copyExport}><Copy size={15}/> Copy</button><button className="button" onClick={download}><Download size={15}/> Download</button></div></div>
       </div>
       <Sampler palette={palette} scanned={scanResult?.colors}/>
       <section className="method"><div className="wrap method-grid"><div><h2>{tag("Good palettes aren't guesswork",2)}</h2><p className="lede">Harmony rules describe relationships between hues. They give you a reliable starting point; your eye and accessibility checks finish the job.</p></div><dl>{HARMONIES.map((h,i)=><div key={h.id}><dt>{tag(h.name,i)}</dt><dd>{h.description}</dd></div>)}</dl></div></section>
@@ -125,6 +139,6 @@ export default function App(){
       <div className="footer-end mono"><span>Made for the love of colour.</span><div><button onClick={toggleLook}>{graffiti?'Clean look':'Graffiti'}</button><button onClick={toggleTheme}>{theme==='dark'?'Light':'Dark'}</button><button onClick={()=>window.scrollTo({top:0})}><ArrowUp size={12}/> Top</button></div></div>
     </div></footer>
     <Spray palette={palette} held={held} onHold={setHeld} hidden={overHero} tool={tool}/>
-    <Toaster offset={held===null?undefined:{bottom:96}} theme={theme as 'light'|'dark'} position="bottom-center" toastOptions={{style:{fontFamily:'var(--body)',background:'var(--surface)',color:'var(--fg)',borderColor:'var(--line-strong)'}}}/>
+    <Toaster offset={held===null?undefined:{bottom:96}} mobileOffset={held===null?undefined:{bottom:132}} theme={theme as 'light'|'dark'} position="bottom-center" toastOptions={{style:{fontFamily:'var(--body)',background:'var(--surface)',color:'var(--fg)',borderColor:'var(--line-strong)'}}}/>
   </MotionConfig></Graffiti.Provider>
 }

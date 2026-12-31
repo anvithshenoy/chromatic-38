@@ -106,7 +106,7 @@ The current UI calls `POST /api/scan` with `{ "url": "https://..." }`. It is imp
 
 ## UX and design direction
 
-- Deliberately distinct from the owner's portfolio: a dark light-stage, Instrument Sans and small radii. The interface takes its colours from the current palette (`interfaceTone`, contrast-checked), and a graffiti mode, on by default, puts it on a painted brick wall where a can sprays headings, swatches and frames on scroll. Body text and controls stay in Instrument Sans. The hero is a three.js scene of realistic objects painted with the palette; form controls are custom but keep native keyboard and screen-reader behaviour; motion uses `motion/react` layout morphs.
+- Deliberately distinct from the owner's portfolio: a dark light-stage, Instrument Sans and small radii. The interface takes its colours from the current palette (`interfaceTone`, contrast-checked), and a graffiti mode, on by default, puts it on a painted brick wall where a can sprays headings, swatches and frames on scroll. Body text and controls stay in Instrument Sans. The palette lives in the address (`encodeRecipe`), so links reproduce it. The hero is a three.js scene of realistic objects painted with the palette; form controls are custom but keep native keyboard and screen-reader behaviour; motion uses `motion/react` layout morphs.
 - Strong typographic hierarchy; compact technical labels; large colour swatches.
 - Keep the interface feeling like a creative tool, not an admin dashboard.
 - Maintain keyboard support, visible focus states, semantic labels, and reduced-motion support.

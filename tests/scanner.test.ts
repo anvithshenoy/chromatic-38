@@ -4,8 +4,8 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { oklabDistance } from '../src/colorEngine.ts';
 import { isPublicAddress, parseTarget, proxyUrl, resolvePublic, startProxy } from '../server/network.ts';
-import { handlePreview, planRepaint } from '../server/preview.ts';
-import { handleScan, summarise } from '../server/scan.ts';
+import { handlePreview, planRepaint, readPairs } from '../server/preview.ts';
+import { clientOf, handleScan, summarise } from '../server/scan.ts';
 
 test('only public addresses are allowed', () => {
   for (const ip of ['127.0.0.1', '0.0.0.0', '10.1.2.3', '172.31.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '168.63.129.16', '224.0.0.1', '255.255.255.255',
@@ -94,4 +94,16 @@ test('a repaint keeps transparency, names only safe variables in use, and drops 
   assert.deepEqual(plan.colours, { 'rgb(150, 52, 38)': 'rgb(36, 119, 242)', 'rgba(150, 52, 38, 0.5)': 'rgba(36, 119, 242, 0.5)' });
   assert.deepEqual(plan.variables, { '--title': 'rgb(36, 119, 242)' });
   assert.deepEqual(planRepaint(null, families, []), { colours: {}, variables: {}, css: '' });
+});
+
+test('the rate limit follows the visitor through trusted proxies only', () => {
+  const req = { headers: { 'x-forwarded-for': 'forged, 1.2.3.4, 5.6.7.8' }, socket: { remoteAddress: '10.0.0.9' } } as unknown as Parameters<typeof clientOf>[0];
+  assert.equal(clientOf(req, 0), '10.0.0.9');
+  assert.equal(clientOf(req, 2), '1.2.3.4');
+});
+
+test('text pairs from a page are checked', () => {
+  assert.deepEqual(readPairs([{ text: [0, 0, 0], background: [255, 255, 255], large: false, count: 2, sample: 'x'.repeat(99) }, null, { text: 'red' }]),
+    [{ text: '#000000', background: '#FFFFFF', large: false, count: 2, sample: 'x'.repeat(40) }]);
+  assert.deepEqual(readPairs('nope'), []);
 });

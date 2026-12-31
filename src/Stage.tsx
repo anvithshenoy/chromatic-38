@@ -30,7 +30,7 @@ export default function Stage({palette,held,onTake}:{palette:Swatch[];held:numbe
   useEffect(()=>{
     const el=canvas.current!,hero=el.parentElement!;
     let renderer:THREE.WebGLRenderer;
-    try{renderer=new THREE.WebGLRenderer({canvas:el,alpha:true,antialias:true,powerPreference:'high-performance'})}catch{return} // the hero's CSS lighting stands in
+    try{renderer=new THREE.WebGLRenderer({canvas:el,alpha:true,antialias:true,preserveDrawingBuffer:true /* for saving the wall */,powerPreference:'high-performance'})}catch{return} // the hero's CSS lighting stands in
     renderer.toneMapping=THREE.NeutralToneMapping; // made to keep product colours true
     renderer.shadowMap.enabled=true;
     const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),rig=new THREE.Group(),mirror=new THREE.Group();

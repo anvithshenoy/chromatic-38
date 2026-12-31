@@ -98,7 +98,6 @@ export function toneCss(colors:readonly Swatch[]){
   const rule=(selector:string,t:Tone)=>`${selector}{--bg:${t.bg};--fg:${t.fg};--surface:${t.surface};--surface-strong:${t.surfaceStrong};--primary:${t.primary};--primary-hover:${t.primaryHover};--on-primary:${t.onPrimary}}`;
   return rule(':root',interfaceTone(colors,'light'))+rule('[data-theme=dark],.hero,.topbar[data-over-hero]',interfaceTone(colors,'dark')); // the hero stays dark
 }
-export function paletteCss(swatches:Swatch[]){return `:root {\n${swatches.map(s=>`  --color-${s.role.toLowerCase().replace(/[^a-z0-9]+/g,'-')}: ${s.hex};`).join('\n')}\n}\n`;}
 
 export type Scanned = { hex: string; role: string; count?: number };
 export type Family = { hex: string; name: string; shades: Scanned[] };
@@ -156,4 +155,76 @@ export function overrideCss(variables:readonly(readonly [name:string,from:string
   const own=variables.map(([name,from,to])=>`  ${name}: ${to}; /* was ${from} */`);
   if(own.length&&tokens.length)tokens.unshift('  /* Written directly in the site\'s CSS, so these names are new */');
   return own.length||tokens.length?`:root {\n${[...own,...tokens].join('\n')}\n}\n`:'';
+}
+
+export type Recipe={base:string;harmony:Harmony;size:number;locks:Record<number,string>};
+const SIZES=[3,4,5,6,8];
+/** The palette as a query string, for links. */
+export function encodeRecipe({base,harmony,size,locks}:Recipe){
+  const q=new URLSearchParams({base:base.slice(1),rule:harmony,size:String(size)}),kept=Object.entries(locks);
+  if(kept.length)q.set('lock',kept.map(([i,hex])=>`${i}-${hex.slice(1)}`).join('.'));
+  return q.toString();
+}
+/** Reads a link. It can come from anyone, so anything invalid falls back; without a valid base there is no palette. */
+export function decodeRecipe(query:string):Recipe|null {
+  const q=new URLSearchParams(query),base=normalizeHex(q.get('base')??'');if(!base)return null;
+  const size=Number(q.get('size')),locks:Record<number,string>={};
+  for(const part of (q.get('lock')??'').split('.')){const m=/^([0-7])-([\da-f]{6})$/i.exec(part);if(m)locks[Number(m[1])]=`#${m[2].toUpperCase()}`}
+  return {base,harmony:HARMONIES.find(h=>h.id===q.get('rule'))?.id??'chromatic38',size:SIZES.includes(size)?size:5,locks};
+}
+
+export type ExportFormat='css'|'themes'|'tailwind'|'shadcn'|'figma'|'json';
+export const EXPORTS:readonly{value:ExportFormat;label:string;file:string}[]=[
+  {value:'css',label:'CSS variables',file:'palette.css'},{value:'themes',label:'CSS, light and dark',file:'themes.css'},{value:'tailwind',label:'Tailwind v4',file:'tailwind-theme.css'},
+  {value:'shadcn',label:'shadcn/ui',file:'shadcn-theme.css'},{value:'figma',label:'Design tokens (Figma)',file:'tokens.json'},{value:'json',label:'JSON',file:'palette.json'},
+];
+export function exportPalette(format:ExportFormat,colors:readonly Swatch[],recipe:Recipe):string {
+  const seen:Record<string,number>={},named=colors.map(c=>{const key=c.role.toLowerCase().replace(/[^a-z0-9]+/g,'-');seen[key]=(seen[key]??0)+1;return [seen[key]>1?`${key}-${seen[key]}`:key,c.hex] as const});
+  const block=(selector:string,rows:readonly(readonly [string,string])[])=>`${selector} {\n${rows.map(([k,v])=>`  --${k}: ${v};`).join('\n')}\n}\n`;
+  const [light,dark]=(['light','dark'] as const).map(mode=>interfaceTone(colors,mode));
+  switch(format){
+    case 'css':return block(':root',named.map(([k,v])=>[`color-${k}`,v]));
+    case 'tailwind':return `@import "tailwindcss";\n\n${block('@theme',named.map(([k,v])=>[`color-${k}`,v]))}`;
+    case 'themes':{
+      const rows=(t:Tone)=>[['background',t.bg],['text',t.fg],['surface',t.surface],['surface-strong',t.surfaceStrong],['primary',t.primary],['primary-hover',t.primaryHover],['on-primary',t.onPrimary]] as const;
+      return `${block(':root',[...named.map(([k,v])=>[`color-${k}`,v] as const),...rows(light)])}\n${block('[data-theme="dark"]',rows(dark))}`;
+    }
+    case 'shadcn':{
+      const accent=colors[1]?.hex??colors[0].hex,rows=(t:Tone)=>[['background',t.bg],['foreground',t.fg],['card',t.surface],['card-foreground',t.fg],['popover',t.surface],['popover-foreground',t.fg],['primary',t.primary],['primary-foreground',t.onPrimary],['secondary',t.surfaceStrong],['secondary-foreground',t.fg],['muted',t.surfaceStrong],['muted-foreground',t.fg],['accent',accent],['accent-foreground',inkOn(accent)],['border',t.surfaceStrong],['input',t.surfaceStrong],['ring',t.primary]] as const;
+      return `${block(':root',rows(light))}\n${block('.dark',rows(dark))}`;
+    }
+    case 'figma':return JSON.stringify({color:Object.fromEntries(named.map(([k,v])=>[k,{$type:'color',$value:v}]))},null,2);
+    case 'json':return JSON.stringify({...recipe,colors},null,2);
+  }
+}
+
+/** Text on a background, as found on a scanned page. */
+export type Pair={text:string;background:string;large:boolean;count:number;sample:string};
+export type Issue=Pair&{ratio:number;need:number;fix?:Change};
+/** Text a recolour made too hard to read, most common first, each with the nearest change that fixes it. Text that was already failing and got no worse is left out. */
+export function contrastIssues(pairs:readonly Pair[],families:readonly Family[],changes:readonly Change[]):Issue[] {
+  if(!changes.length)return [];
+  const bases=families.map(f=>f.hex),chosen=new Map(changes.flatMap(c=>{const f=familyOf(c.from,bases);return f?[[f,c] as const]:[]}));
+  const known=pairs.map(p=>({p,need:p.large?3:4.5,was:contrastRatio(p.text,p.background),tf:familyOf(p.text,bases),bf:familyOf(p.background,bases)}));
+  type Known=typeof known[number];
+  const paint=(hex:string,family:string|undefined,map:Map<string,Change>)=>{const c=family&&map.get(family);return c?shiftShade(hex,c.from,c.to):hex};
+  const ratio=(k:Known,map:Map<string,Change>)=>contrastRatio(paint(k.p.text,k.tf,map),paint(k.p.background,k.bf,map));
+  const failing=(k:Known,map:Map<string,Change>)=>{const r=ratio(k,map);return r<k.need&&r<k.was-.05};
+  const bad=known.filter(k=>failing(k,chosen)).sort((a,b)=>b.p.count-a.p.count).slice(0,5);
+  return bad.map(k=>{
+    let fix:Change|undefined,best=Infinity;
+    for(const family of new Set([k.tf,k.bf])){
+      const change=family&&chosen.get(family);if(!family||!change)continue;
+      const {h,s,l}=hexToHsl(change.to);
+      for(const way of [-1,1])for(let step=1;step<=34;step++){
+        const next=l+way*step*.03;if(next<0||next>1)break;
+        const to=hslToHex(h,s,next),map=new Map(chosen).set(family,{from:change.from,to});
+        if(ratio(k,map)<k.need)continue;
+        // One change that fixes everything beats a smaller one that leaves or breaks something else.
+        const cost=known.filter(o=>failing(o,map)).length*100+step;
+        if(cost<best){best=cost;fix={from:change.from,to}}
+      }
+    }
+    return {...k.p,ratio:ratio(k,chosen),need:k.need,fix};
+  });
 }

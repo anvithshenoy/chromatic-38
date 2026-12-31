@@ -2,16 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ColourPicker } from './Controls';
 import type { SprayEvent } from './Spray';
-import { familyAt, familyOf, groupShades, normalizeHex, recolour, rgbToHex, siteTheme, type Change, type Family, type Scanned, type Swatch } from './colorEngine';
-import { ArrowDown, ArrowUp, Copy, Moon, ScanSearch, Sun, X } from 'lucide-react';
+import { contrastIssues, familyAt, familyOf, groupShades, normalizeHex, recolour, rgbToHex, siteTheme, type Change, type Family, type Pair, type Scanned, type Swatch } from './colorEngine';
+import { ArrowDown, ArrowUp, Columns2, Copy, Moon, ScanSearch, Sun, X } from 'lucide-react';
 
 export type ScanResult={url:string;colors:Scanned[];note?:string};
-type View={id:string;url:string;image:string;controls:string[];colors:Scanned[];css:string};
+type View={id:string;url:string;image:string;controls:string[];colors:Scanned[];css:string;pairs:Pair[];before?:string};
 
 export async function post<T>(path:string,body:object):Promise<T>{
   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:true});
   const data=await response.json().catch(()=>null);
-  if(!response.ok||!data)throw new Error(data?.message||`The scanner is not available (${response.status}).`);
+  // Static hosting answers 404, or the page itself, when the scan service is not connected.
+  if(!data)throw new Error('Scanning is not switched on for this site yet. Turn on sample data to see how it works.');
+  if(!response.ok)throw new Error(data?.message||`The scanner is not available (${response.status}).`);
   return data as T;
 }
 
@@ -56,11 +58,13 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
     };
     el.addEventListener('spray',hit);return()=>el.removeEventListener('spray',hit);
   });
+  const issues=useMemo(()=>contrastIssues(view?.pairs??[],families,JSON.parse(sent.current) as Change[]),[view]);
+  const [compare,setCompare]=useState(false),[split,setSplit]=useState(50),comparing=compare&&!!view?.before;
   const usePalette=()=>{
     const {background,text,primary,accent}=siteTheme(palette),hues=[...new Set([primary,accent,...palette.map(s=>s.hex)])];let n=0;
     setChanges(families.map(f=>({from:f.hex,to:f.name.startsWith('Light')?background:f.name.startsWith('Dark')?text:hues[n++%hues.length]})));
   };
-  const copyCss=async()=>{try{await navigator.clipboard.writeText(view!.css);toast.success('CSS variables copied',{description:`${view!.css.match(/^ {2}--/gm)?.length??0} variables, ready to paste into your stylesheet`})}catch{toast.error('Clipboard unavailable')}};
+  const copyCss=async()=>{try{await navigator.clipboard.writeText(view!.css);toast.success('CSS variables copied',{description:`${view!.css.match(/^ {2}--/gm)?.length??0} variables, ready to paste into your stylesheet${issues.length?'. Some text is still hard to read.':''}`})}catch{toast.error('Clipboard unavailable')}};
   const click=(e:React.MouseEvent<HTMLImageElement>)=>{const r=e.currentTarget.getBoundingClientRect();void act({action:'click',x:(e.clientX-r.left)/r.width*1280,y:(e.clientY-r.top)/r.height*800},'Clicking…')};
   const off=!!busy||!view;
   return <section className="card preview" aria-label="Website preview">
@@ -74,13 +78,17 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
     {families.length>0&&<div className="recolour" role="group" aria-label="Recolour the website">
       <div className="recolour-head"><p><strong>Recolour</strong> Change a colour, or spray the page with a can, and its shades follow.</p>
         <button className="button" onClick={usePalette}>Use my palette</button>
+        <button className="button" aria-pressed={comparing} disabled={!view?.before} onClick={()=>setCompare(!compare)}><Columns2 size={15}/> Compare</button>
         <button className="button" disabled={!changes.length} onClick={()=>setChanges([])}>Reset</button>
         <button className="button primary" disabled={off||waiting||!view?.css} onClick={copyCss}><Copy size={15}/> Copy CSS variables</button></div>
       <ul>{families.map(f=>{const to=changeFor(f)?.to??f.hex;return <li key={f.hex}><ColourPicker value={to} label={`Recolour ${f.name.toLowerCase()}`} onChange={hex=>setFamily(f,hex)}/>
         <div><strong>{f.name}</strong><Shades family={f} paint={hex=>recolour(hex,bases,changes)??hex}/></div>
         <input key={to} className="mono" defaultValue={to} aria-label={`${f.name} HEX`} spellCheck={false} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const hex=normalizeHex(e.target.value);if(hex)setFamily(f,hex);else e.target.value=to}}/></li>})}</ul>
+      {issues.length>0&&<div className="issues" role="status"><strong>Hard to read now</strong><ul>{issues.map(i=><li key={i.text+i.background+i.sample}><span className="issue-sample" style={{color:recolour(i.text,bases,changes)??i.text,background:recolour(i.background,bases,changes)??i.background}}>{i.sample}</span><span>{i.ratio.toFixed(1)}:1, needs {i.need}:1</span>
+        {i.fix&&<button className="button" disabled={off||waiting} onClick={()=>{const fix=i.fix!;setChanges(p=>p.map(c=>c.from===fix.from?fix:c))}}><i style={{background:i.fix.to}}/> Use {i.fix.to}</button>}</li>)}</ul></div>}
     </div>}
-    <div className="preview-screen" ref={screen} data-sprayable aria-busy={!!busy}>{view&&<img src={view.image} width={1280} height={800} alt={`Current view of ${view.url}`} draggable={false} onClick={click}/>}</div>
+    <div className="preview-screen" ref={screen} data-sprayable aria-busy={!!busy}>{view&&<img src={view.image} width={1280} height={800} alt={`Current view of ${view.url}`} draggable={false} onClick={click}/>}
+      {comparing&&<><img className="preview-before" src={view!.before} width={1280} height={800} alt="The original colours" style={{clipPath:`inset(0 ${100-split}% 0 0)`}}/><span className="compare-line" style={{left:`${split}%`}}/><input className="compare-range" type="range" min={0} max={100} value={split} aria-label="How much of the original to show" onChange={e=>setSplit(Number(e.target.value))}/></>}</div>
     <p className="preview-note" role="status">{busy||(view?'Click the page to use its own theme or palette switches, then recolour or scan it. It closes after 90 seconds without use.':'')}</p>
     {error&&<p className="error-message" role="alert">{error}</p>}
   </section>;

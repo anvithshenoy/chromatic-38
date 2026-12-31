@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { groupShades, hexToRgb, normalizeHex, overrideCss, recolour, rgbToHex, type Change, type Family } from '../src/colorEngine.ts';
-import { repaint, themeControls, type Listed } from './collect.ts';
+import { groupShades, hexToRgb, normalizeHex, overrideCss, recolour, rgbToHex, type Change, type Family, type Pair } from '../src/colorEngine.ts';
+import { repaint, textPairs, themeControls, type Listed } from './collect.ts';
 import { ScanError } from './network.ts';
 import { VIEW, countVisit, endpoint, openSite, readColours } from './scan.ts';
 
@@ -55,16 +55,27 @@ export function planRepaint(listed: unknown, families: Family[], changes: Change
   };
 }
 
+/** Checks what the page reported about its text. */
+export function readPairs(input: unknown): Pair[] {
+  const hex = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) ? rgbToHex(...v as [number, number, number]) : null;
+  return (Array.isArray(input) ? input.slice(0, 60) as (Record<string, unknown> | null)[] : []).flatMap(p => {
+    const text = hex(p?.text), background = hex(p?.background);
+    return text && background ? [{ text, background, large: p!.large === true, count: Number(p!.count) || 1, sample: String(p!.sample).slice(0, 40) }] : [];
+  });
+}
+
 async function show(id: string, { page }: Session, changes: Change[]) {
   const listed: unknown = await page.evaluate(repaint, undefined);
   // Read before repainting: these are always the site's own colours.
   const { url, colors } = await readColours(page);
+  const pairs = readPairs(await page.evaluate(textPairs));
+  const shoot = async () => `data:image/jpeg;base64,${(await page.screenshot({ type: 'jpeg', quality: 72, scale: 'css' })).toString('base64')}`;
+  const before = changes.length ? await shoot() : undefined;
   const { css, ...next } = planRepaint(listed, groupShades(colors), changes);
   if (changes.length) await page.evaluate(repaint, next);
   const found: unknown = await page.evaluate(themeControls, undefined);
   const controls = Array.isArray(found) ? found.filter((c): c is string => typeof c === 'string').slice(0, 16).map(c => c.slice(0, 50)) : [];
-  const image = await page.screenshot({ type: 'jpeg', quality: 72, scale: 'css' });
-  return { id, url, colors, css, controls, image: `data:image/jpeg;base64,${image.toString('base64')}` };
+  return { id, url, colors, css, pairs, controls, before, image: await shoot() };
 }
 
 /** The whole vocabulary of a preview: no typing, no scripts, no arbitrary navigation. */
