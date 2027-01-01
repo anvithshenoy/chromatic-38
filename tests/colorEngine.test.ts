@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contrastIssues, decodeRecipe, encodeRecipe, EXPORTS, exportPalette, contrastRatio, interfaceTone, rgbToHex, hexToRgb, familyAt, familyOf, generatePalette, groupShades, HARMONIES, hexToHsv, hsvToHex, inkOn, overrideCss, recolour, shiftShade, siteTheme } from '../src/colorEngine.ts';
+import { contrastIssues, decodeRecipe, encodeRecipe, EXPORTS, exportPalette, contrastRatio, interfaceTone, rgbToHex, hexToRgb, familyAt, familyOf, generatePalette, groupShades, HARMONIES, hexToHsv, hsvToHex, inkOn, overrideCss, recolour, shiftShade, siteTheme, paintSite, closestHarmony, describePalette, extractColours, gradientCss, isNeutral, lookalikes, mix, notations, readable, recipeFor, simulate, siteTokens } from '../src/colorEngine.ts';
 
 test('contrastRatio matches WCAG reference values', () => {
   assert.equal(contrastRatio('#000000', '#FFFFFF').toFixed(2), '21.00');
@@ -67,11 +67,11 @@ test('the interface stays readable in every palette it takes its colours from', 
 });
 
 test('a palette survives its link, and bad links fall back', () => {
-  const recipe = { base: '#C2410C', harmony: 'triadic' as const, size: 6, locks: { 1: '#00FF00', 4: '#123456' } };
+  const recipe = { base: '#C2410C', harmony: 'triadic' as const, size: 6, locks: { 1: '#00FF00', 4: '#123456' }, placed: { background: 3, accent: 0 } };
   assert.deepEqual(decodeRecipe(encodeRecipe(recipe)), recipe);
   assert.equal(decodeRecipe(''), null);
   assert.equal(decodeRecipe('base=javascript:alert(1)'), null);
-  assert.deepEqual(decodeRecipe('base=C2410C&rule=nope&size=999&lock=9-000000.1-zzz'), { base: '#C2410C', harmony: 'chromatic38', size: 5, locks: {} });
+  assert.deepEqual(decodeRecipe('base=C2410C&rule=nope&size=999&lock=9-000000.1-zzz&site=b9.x1.<b>'), { base: '#C2410C', harmony: 'chromatic38', size: 5, locks: {} });
 });
 
 test('every export holds every colour, under its own name', () => {
@@ -93,4 +93,79 @@ test('a recolour that hides text is reported with a fix that works', () => {
   const changes = [{ from: '#963426', to: '#B1F224' }], [issue, ...rest] = contrastIssues(pairs, families, changes);
   assert.equal(issue.sample, 'Buy'); assert.equal(rest.length, 0); assert.ok(issue.ratio < 4.5 && issue.fix);
   assert.deepEqual(contrastIssues(pairs, families, [issue.fix!]), []);
+});
+
+test('hand-placed colours override the sample site and keep the rest readable', () => {
+  const colors = generatePalette('#2477F2', 'triadic', 3);
+  assert.deepEqual(paintSite(colors, {}), siteTheme(colors));
+  const dark = paintSite([...colors, { role: 'Dark', hex: '#0B0C10' }], { background: 3, accent: 0 });
+  assert.equal(dark.background, '#0B0C10');
+  assert.equal(dark.accent, colors[0].hex);
+  assert.ok(contrastRatio(dark.text, dark.background) >= 4.5);
+  assert.deepEqual(paintSite(colors, { primary: 7 }), siteTheme(colors)); // a smaller palette drops the placement
+});
+
+test('every rule gives the palette size that was asked for, in distinct colours of its own hues', () => {
+  for (const { id } of HARMONIES) for (const size of [3, 4, 5, 6, 8]) for (const base of ['#2477F2', '#C2410C', '#FDE68A', '#1E1B4B']) {
+    const colors = generatePalette(base, id, size), at = `${base} ${id} ${size}`;
+    assert.equal(colors.length, id === 'chromatic38' ? 4 : size, at);
+    assert.equal(new Set(colors.map(c => c.hex)).size, colors.length, at);
+    assert.equal(new Set(colors.map(c => c.role)).size, colors.length, at);
+  }
+  const hues = generatePalette('#2477F2', 'complementary', 8).map(c => Math.round(hexToHsv(c.hex).h));
+  assert.ok(hues.every((h, i) => Math.abs(h - hues[i % 2]) <= 1), hues.join());
+for (const { id } of HARMONIES) for (const base of ['#2477F2', '#C2410C', '#000000']) assert.equal(generatePalette(base, id, 5)[0].hex, base);
+});
+
+test('greys give distinct swatches under every rule', () => {
+  for (let v = 0; v < 256; v += 5) for (const { id } of HARMONIES) for (const size of [3, 8]) {
+    const base = rgbToHex(v, v, v), colors = generatePalette(base, id, size).map(c => c.hex);
+    assert.ok(isNeutral(base));
+    assert.equal(new Set(colors).size, id === 'chromatic38' ? 4 : size, `${base} ${id} ${colors}`);
+  }
+});
+
+test('a list of colours comes back exactly from its recipe and link', () => {
+  for (const colors of [['#8A3324', '#F4E9CD', '#2F4858'], ['#111111', '#222222', '#333333', '#444444'], generatePalette('#C2410C', 'triadic', 6).map(c => c.hex)]) {
+    const r = decodeRecipe(encodeRecipe(recipeFor(colors)))!;
+    assert.deepEqual(generatePalette(r.base, r.harmony, r.size).map((c, i) => r.locks[i] ?? c.hex), colors);
+  }
+  for (const id of ['complementary', 'triadic', 'tetradic', 'analogous'] as const) assert.equal(closestHarmony(generatePalette('#2477F2', id, 5).map(c => c.hex)), id);
+});
+
+test('palettes are described the same way every time', () => {
+  assert.deepEqual(describePalette(['#2477F2', '#B1F224']), describePalette(['#2477F2', '#B1F224']));
+  assert.equal(describePalette(['#111111', '#888888', '#F5F5F5']).word, 'Minimal');
+  const warm = describePalette(['#C2410C', '#EAB308']), cool = describePalette(['#1D4ED8', '#0891B2']);
+  assert.ok(warm.warm > .9 && cool.warm < .1);
+  for (const { id } of HARMONIES) for (const base of ['#000000', '#FFFFFF', '#00FF00']) assert.ok(!/undefined|NaN/.test(JSON.stringify(describePalette(generatePalette(base, id, 5).map(c => c.hex)))));
+});
+
+test('colour vision, contrast fixes and interface tokens', () => {
+  for (const v of ['protanopia', 'deuteranopia', 'tritanopia', 'grey'] as const) for (const c of ['#FFFFFF', '#000000']) assert.ok(contrastRatio(simulate(c, v), c) < 1.02, `${v} ${c}`);
+  assert.deepEqual(lookalikes(['#D9534F', '#8A8A3A'], 'normal'), []);
+  assert.equal(lookalikes(['#D9534F', '#8A8A3A'], 'deuteranopia').length, 1);
+  assert.equal(readable('#111111', '#FFFFFF'), '#111111');
+  for (const base of ['#2477F2', '#FDE68A', '#000000', '#FFFFFF', '#808080', '#39FF14']) for (const { id } of HARMONIES) {
+    const colors = generatePalette(base, id, 5), t = siteTokens(paintSite(colors, { background: 1 }));
+    for (const k of ['text', 'muted', 'success', 'warning', 'error'] as const) assert.ok(contrastRatio(t[k], t.background) >= 4.49 || k === 'text', `${base} ${id} ${k} ${t[k]} on ${t.background}`);
+    for (const k of ['primary', 'secondary', 'accent'] as const) assert.ok(contrastRatio(t[k], t[`on-${k}`]) >= 4.49, `${base} ${id} ${k}`);
+  }
+});
+
+test('mixing, notations and gradients', () => {
+  assert.equal(mix('#2477F2', '#B1F224', 0), '#2477F2'); assert.equal(mix('#2477F2', '#B1F224', 1), '#B1F224');
+  assert.equal(notations('#FF0000').find(([k]) => k === 'OKLCH')![1], 'oklch(62.8% 0.258 29)');
+  const css = gradientCss({ type: 'linear', angle: 90, stops: [{ hex: '#B1F224', at: 100 }, { hex: '#2477F2', at: 0 }] });
+  assert.ok(css.startsWith('linear-gradient(90deg, #2477F2 0%, ') && css.endsWith('#B1F224 100%)'));
+  assert.equal(css.split('%').length - 1, 5);
+});
+
+test('an image gives its main colours, and where they are', () => {
+  const data = new Uint8ClampedArray(40 * 10 * 4);
+  for (let i = 0; i < 400; i++) data.set(i % 40 < 24 ? [200, 30, 30, 255] : i % 40 < 36 ? [20, 40, 160, 255] : [0, 0, 0, 0], i * 4);
+  const found = extractColours(data, 40, 5);
+  assert.deepEqual(found.map(c => c.hex), ['#C81E1E', '#1428A0']);
+  assert.ok(Math.abs(found[0].share - 2 / 3) < .01 && found[1].x >= 24 && found[1].x < 36);
+  assert.deepEqual(extractColours(new Uint8ClampedArray(16), 2, 5), []);
 });

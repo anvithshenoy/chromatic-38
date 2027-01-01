@@ -27,8 +27,13 @@ The 38% method is the signature feature, not the only supported rule. Do not red
 
 - Palette generator with seven selectable rules: Chromatic 38, monochromatic, complementary, analogous, triadic, split-complementary, tetradic.
 - HEX input, native colour picker, random base colour.
-- Palette size selector (3/4/5/6/8 where applicable).
-- Individual swatch lock/unlock.
+- Palette size selector (3/4/5/6/8). Every rule except Chromatic 38 must return exactly that many: once its hues run out, the rest are tints and shades of the same hues.
+- Individual swatch lock/unlock. Locks outlive a new base, a new rule and Random. A new base releases only the first swatch's lock; if all are locked, a new rule or Random releases them.
+- Previous steps back through every palette of the visit.
+- Photo to palette in the browser (`extractColours`), with draggable pins. Pictures are never uploaded.
+- Hue wheel, colour notations, tints and shades, and a deterministic name and character for each palette (`describePalette`).
+- Contrast matrix with explanations and fixes, and colour vision simulations (`Check.tsx`).
+- Art page: generated artwork and gradients, exported as PNG or CSS.
 - Copy HEX values.
 - Contrast ratio readout against white (informational only; not a full accessibility audit).
 - Save palettes to localStorage; load and delete saved palettes.
@@ -49,6 +54,7 @@ The 38% method is the signature feature, not the only supported rule. Do not red
 ### Chromatic 38
 - Main: exact input colour.
 - Accent: rotate hue by 38% of 360 degrees = 136.8 degrees. The current implementation rotates backward (−136.8°), matching the direction suggested by the reel's blue-to-lime example. Keep this consistent unless the product owner changes it.
+- Neutral bases (black, white, grey) have no hue to rotate: Accent moves 38% in lightness instead, and Light or Dark step the other way when they would land on Main. Other rules become an even ladder of greys.
 - Light: preserve hue; multiply HSL saturation by 0.38 and increase lightness in a controlled way. This is an implementation interpretation because the source description says “keep 38% saturation” but does not define lightness. Document the chosen treatment in UI/help text.
 - Dark: preserve hue; multiply HSL lightness by 0.38. The reel says brightness, which is commonly HSV Value; if changing to HSV Value, label it explicitly and update tests. Do not silently conflate brightness and HSL lightness.
 - Chromatic 38 outputs four named colours: Main, Accent, Light, Dark. The general palette-size selector must not distort this signature four-colour method.
@@ -106,12 +112,12 @@ The current UI calls `POST /api/scan` with `{ "url": "https://..." }`. It is imp
 
 ## UX and design direction
 
-- Deliberately distinct from the owner's portfolio: a dark light-stage, Instrument Sans and small radii. The interface takes its colours from the current palette (`interfaceTone`, contrast-checked), and a graffiti mode, on by default, puts it on a painted brick wall where a can sprays headings, swatches and frames on scroll. Body text and controls stay in Instrument Sans. The palette lives in the address (`encodeRecipe`), so links reproduce it. The hero is a three.js scene of realistic objects painted with the palette; form controls are custom but keep native keyboard and screen-reader behaviour; motion uses `motion/react` layout morphs.
+- Deliberately distinct from the owner's portfolio: a dark light-stage, Instrument Sans and small radii. The interface takes its colours from the current palette (`interfaceTone`, contrast-checked), and a graffiti mode, on by default, puts it on a painted brick wall where a can sprays headings, swatches and frames on scroll. Body text and controls stay in Instrument Sans. The palette lives in the address (`encodeRecipe`), so links reproduce it. The hero's camera follows the scroll (`src/shot.ts`) and must keep a static version for reduced motion. Dragging always has a tap and keyboard equivalent. The hero is a three.js scene of realistic objects painted with the palette; form controls are custom but keep native keyboard and screen-reader behaviour; motion uses `motion/react` layout morphs.
 - Strong typographic hierarchy; compact technical labels; large colour swatches.
 - Keep the interface feeling like a creative tool, not an admin dashboard.
 - Maintain keyboard support, visible focus states, semantic labels, and reduced-motion support.
 - Make mobile controls usable without hover. Swatch copy must also be available by tap/click.
-- Keep the navigation clear: Palette generator, Website scanner, Saved library.
+- Keep the navigation clear: Generator, Art, Scanner, Library. The generator page runs in working order: find colours, bend them, apply them to a site, check them.
 - Explain that a harmonious palette is not automatically accessible. Accessibility checks should test actual foreground/background pairs using WCAG 2.2 contrast thresholds (4.5:1 normal text, 3:1 large text; UI component/non-text contrast as applicable).
 
 ## Product upgrades to implement next

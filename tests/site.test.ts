@@ -32,7 +32,20 @@ test('links, spraying, undo and respraying work in a browser', { timeout: 60_000
   await page.getByRole('button', { name: 'Undo' }).click();
   assert.equal(await painted(page), 0);
 
+  // Put the can back, then paint the sample site: one can dragged on, one tapped.
+  await page.keyboard.press('Escape');
+  const can = page.locator('.shelf-can').first();
+  await can.scrollIntoViewIfNeeded();
+  const from = (await can.boundingBox())!, to = (await page.locator('.slots [data-slot=accent]').boundingBox())!;
+  await page.mouse.move(from.x + 30, from.y + 60); await page.mouse.down(); await page.mouse.move(to.x + 30, to.y + 20, { steps: 8 }); await page.mouse.up();
+  await page.getByText('1 of 4 painted').waitFor();
+  assert.equal(await page.locator('.slots [data-slot=accent] small').innerText(), '#0F9D58');
+  await page.locator('.shelf-can').nth(1).click();
+  await page.getByText('2 of 4 painted').waitFor();
+  assert.notEqual(await page.locator('.slots [data-slot=background] small').innerText(), 'Auto');
+
   await page.goto(server.resolvedUrls!.local[0]);
   assert.equal(await page.locator('#base-hex').inputValue(), '#0F9D58'); // remembered without the link
+  await page.getByText('2 of 4 painted').waitFor(); // and so is the painted site
   assert.deepEqual(errors, []);
 });

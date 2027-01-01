@@ -137,7 +137,7 @@ export function spraySpots(seconds:number,can:{x:number;y:number}|null){
   const waiting:{s:Spot;r:DOMRect}[]=[];
   for(const s of spots){
     if(s.finished||!s.width)continue;
-    const r=s.box.getBoundingClientRect(),covered=scrollY>innerHeight/2&&s.box.closest('.hero'); // the pinned hero stays put under the page
+    const r=s.box.getBoundingClientRect(),covered=scrollY>innerHeight*.35&&s.box.closest('.hero'); // the headline fades while the pinned hero stays put
     if(r.bottom<0||covered){lay(s,s.done,s.length);s.done=s.length;finish(s,false)}
     else if(r.top<innerHeight*.88)waiting.push({s,r});
   }

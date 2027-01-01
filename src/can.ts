@@ -57,3 +57,11 @@ export function studioLight(renderer:THREE.WebGLRenderer){
   room.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();o.material.dispose()}});pmrem.dispose();
   return map;
 }
+
+/** The dome and nozzle. The model has nothing under its cap, so they are added. In metres, like the model. */
+export function makeValve(){
+  const dome=new THREE.CylinderGeometry(.011,.0317,.014,40),tip=new THREE.CylinderGeometry(.0075,.0085,.016,28);dome.translate(0,.174,0);tip.translate(0,.186,0);
+  const nozzle=new THREE.Mesh(tip,new THREE.MeshStandardMaterial({color:'#e9e9e6',roughness:.45})),valve=new THREE.Group();
+  valve.add(new THREE.Mesh(dome,new THREE.MeshStandardMaterial({color:'#9a9da3',metalness:.9,roughness:.35})),nozzle);
+  return {valve,nozzle};
+}

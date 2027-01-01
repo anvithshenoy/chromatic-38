@@ -6,13 +6,21 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 
 - Seven harmony methods: Chromatic 38, monochromatic, complementary, analogous, triadic, split-complementary, and tetradic.
 - HEX input, colour picker, random base, adjustable palette size, swatch locking, and copy-to-clipboard.
+- Your base colour is always the first swatch. Locks survive a new base, rule or random palette, and **Previous** steps back.
+- Palettes from a photo: choose, drop or paste a picture, then drag the pins. It is read in the browser and never uploaded.
+- A hue wheel to bend the palette by hand, with HEX, RGB, HSL, HSV and OKLCH values and a tint scale.
+- Each palette gets a name, a character and a fingerprint, worked out from its colours alone.
+- Contrast for every pairing, with the reason and a fix, and a view of the palette with colour vision deficiencies.
+- Art page: three kinds of generated artwork (up to 3840 × 2160) and a gradient editor with CSS and image export.
 - Save palettes locally; reopen or delete them.
 - Export CSS variables and JSON.
 - Live website scanner (server-side Chromium), plus a clearly labelled sample-data preview.
-- Sample website preview in three templates, coloured by the current palette or by a scan, with contrast checks.
+- Sample website preview in four templates, coloured by the current palette or by a scan, with contrast checks.
 - 3D hero: one realistic spray can per swatch, painted and labelled with its colour. The cans unfold on load, turn when the palette changes and tilt with the pointer.
 - Spray paint: click a hero can, or the one docked in the corner of every page, and drag to paint. Paint sticks to the page and is lost on reload. Spraying the scanner preview recolours the colour you hit instead.
-- The palette is kept in the address, so a link or a reload brings it back, locked colours included.
+- A hero shot like a film: the headline stands behind the cans, and scrolling moves the camera in on one can, which then comes apart to explain the tool. Reduced motion and short windows skip the camera move.
+- A builder for the sample site: drag cans onto its background, text, button and accent (or tap them), watch the contrast, and copy the result as 16 semantic CSS variables, from background to error.
+- The palette is kept in the address, so a link or a reload brings it back, with locked colours and the painted sample site. Links made before the base-first change still open, but Analogous and Monochromatic ones show the corrected order and colours.
 - Exports: CSS, CSS for light and dark, Tailwind v4, shadcn/ui, Figma design tokens and JSON.
 - Recoloured previews can be compared with the original, and warn about text that became hard to read, with a colour that fixes it.
 - Spray tools: three nozzles, undo (Ctrl+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
@@ -83,6 +91,12 @@ src/
   Spray.tsx        The can you hold: dock, pointer and toolbar
   CanModel.tsx     Its three.js canvas
   can.ts           Can model, paint shader and studio light, shared with the hero
+  shot.ts          How far the hero's camera move scrolls
+  Guard.tsx        Keeps one failing part from blanking the page
+  Wheel.tsx        Hue wheel, colour values, palette character
+  Photo.tsx        Photo to palette
+  Check.tsx        Contrast matrix and colour vision
+  Art.tsx, art.ts  Artwork and gradients
   wall.ts          Saves the wall as an image
   sound.ts         Hiss and rattle
   paint.ts         Paint strokes, drips and the places the can sprays by itself

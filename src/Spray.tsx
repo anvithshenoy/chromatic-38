@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Eraser, ImageDown, SprayCan as CanIcon, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import type { Draw } from './CanModel';
 import { addLayer, addSpot, beginStroke, lift, runDrips, spray, spraySpots, undoStroke, wipe } from './paint';
+import Guard from './Guard';
 import { hiss, rattle } from './sound';
 import { saveWall } from './wall';
 import { inkOn, type Swatch } from './colorEngine';
@@ -23,6 +24,8 @@ export function PaintLayer(){
 }
 
 /** Whether the site is in graffiti mode. */
+/** How far the home indicator pushes the docked can up. */
+const dockLift=()=>{const dock=document.querySelector('.spray-dock');return dock?Math.max(0,parseFloat(getComputedStyle(dock).bottom)-16):0};
 export const Graffiti=createContext(false);
 /** A place the can sprays as it scrolls into view, behind its parent's content. The parent must be positioned and isolated. */
 export function Sprayed({colour,index,frame=false}:{colour:string;index:number;frame?:boolean}){
@@ -51,7 +54,7 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     const ready=!!draw.current||time-s.born>5000,out=!held&&!still,spot=ready?spraySpots(seconds,out&&draw.current?s:null):null,on=out&&!!spot?.on;
     if(spot&&out){s.working=time+260;s.spot=spot;setScrolled(spot.index)}
     const working=out&&time<s.working,up=held||working;
-    const goal=held?t:working?s.spot:{x:innerWidth-52,y:innerHeight-62};
+    const goal=held?t:working?s.spot:{x:innerWidth-52,y:innerHeight-62-dockLift()};
     if(s.x<0)Object.assign(s,{x:goal.x,y:goal.y});
     const follow=still?1:1-Math.exp(-seconds*(held?26:working?(on?30:11):7)),dx=(goal.x-s.x)*follow;
     s.x+=dx;s.y+=(goal.y-s.y)*follow;s.grip+=(+up-s.grip)*(still?1:1-Math.exp(-seconds*10));s.lean+=((still?0:-dx*.022)-s.lean)*(1-Math.exp(-seconds*12));
@@ -103,7 +106,7 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     {held!==null&&<div className="spray-area" onPointerMove={point} onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}/>}
     <button className="spray-dock" data-hidden={hidden||held!==null||undefined} tabIndex={held===null?0:-1} aria-label="Pick up the spray can" title="Pick up the spray can" onClick={e=>{if(e.detail)Object.assign(tool.current!,{x:e.clientX,y:e.clientY});else Object.assign(tool.current!,{x:innerWidth/2,y:innerHeight/2});onHold(index)}}><CanIcon size={22}/></button>
     <div className="spray-can" ref={carrier} data-hidden={(hidden&&held===null)||undefined} style={{'--paint':swatch.hex} as React.CSSProperties} aria-hidden="true">
-      <span className="spray-mist"/>{(held!==null||!hidden||(graffiti&&early))&&<Suspense fallback={null}><CanModel swatch={swatch} draw={draw} wake={wake}/></Suspense>}
+      <span className="spray-mist"/>{(held!==null||!hidden||(graffiti&&early))&&<Guard><Suspense fallback={null}><CanModel swatch={swatch} draw={draw} wake={wake}/></Suspense></Guard>}
     </div>
     <AnimatePresence>{held!==null&&<motion.div className="spray-bar" role="toolbar" aria-label="Spray paint" initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2}}>
       {palette.map((s,i)=><button key={i} className="spray-swatch" aria-pressed={i===index} aria-label={`Spray ${s.role} ${s.hex}`} title={`${s.role} ${s.hex}`} style={{background:s.hex,color:inkOn(s.hex)}} onClick={()=>onHold(i)}/>)}

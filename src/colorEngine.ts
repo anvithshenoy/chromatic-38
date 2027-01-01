@@ -47,21 +47,35 @@ export function hsvToHex({h,s,v}:HSV) {
   return hslToHex(h,m?(v-l)/m:0,l);
 }
 const rotate=(h:number,d:number)=>((h+d)%360+360)%360;
+/** A base this close to black, white or grey has no hue to build a harmony from. */
+export const isNeutral=(hex:string)=>{const {h,s,l}=hexToHsl(hex);return oklabDistance(hslToHex(h,s,l),hslToHex(h+180,s,l))<.04};
+/** The base is always the first swatch, unchanged. */
 export function generatePalette(baseInput:string, harmony:Harmony, size=5): Swatch[] {
-  const base=normalizeHex(baseInput)||'#2477F2'; const {h,s,l}=hexToHsl(base);
-  let hues:number[]; let roles:string[];
+  const base=normalizeHex(baseInput)||'#2477F2',{h,s,l}=hexToHsl(base),neutral=isNeutral(base);
+  let turns:number[],roles:string[];
   switch(harmony){
-    case 'chromatic38': return [
-      {role:'Main',hex:base},{role:'Accent',hex:hslToHex(rotate(h,-136.8),s,l)},{role:'Light',hex:hslToHex(h,s*.38,Math.min(.94,l+.30))},{role:'Dark',hex:hslToHex(h,s,Math.max(.06,l*.38))}
-    ];
-    case 'monochromatic': hues=Array(size).fill(h); roles=['Base','Mist','Soft','Shade','Deep','Tone','Ink','Tint']; return Array.from({length:size},(_,i)=>({role:roles[i]||`Tone ${i+1}`,hex:hslToHex(h,Math.max(.12,s*(.45+i*.11)),.94-i*(.82/Math.max(1,size-1)))}));
-    case 'complementary': hues=[h,rotate(h,180)]; roles=['Base','Complement']; break;
-    case 'analogous': hues=[rotate(h,-60),rotate(h,-30),h,rotate(h,30),rotate(h,60)]; roles=['Analogous −2','Analogous −1','Base','Analogous +1','Analogous +2']; break;
-    case 'triadic': hues=[h,rotate(h,120),rotate(h,240)]; roles=['Base','Triad 2','Triad 3']; break;
-    case 'split': hues=[h,rotate(h,150),rotate(h,210)]; roles=['Base','Split 1','Split 2']; break;
-    case 'tetradic': hues=[h,rotate(h,90),rotate(h,180),rotate(h,270)]; roles=['Base','Tetrad 2','Complement','Tetrad 4']; break;
+    case 'chromatic38':{
+      const light=hslToHex(h,s*.38,Math.min(.94,l+.30)),dark=hslToHex(h,s,Math.max(.06,l*.38));
+      // Turning the hue of a grey does nothing, so its accent moves 38% in lightness instead, and steps that would land on the base go the other way.
+      if(neutral)return [{role:'Main',hex:base},{role:'Accent',hex:hslToHex(h,s,l<.5?l+.38:l-.38)},{role:'Light',hex:l>.85?hslToHex(h,s*.38,l-.15):light},{role:'Dark',hex:l<.15?hslToHex(h,s,l+.15):dark}];
+      return [{role:'Main',hex:base},{role:'Accent',hex:hslToHex(rotate(h,-136.8),s,l)},{role:'Light',hex:light},{role:'Dark',hex:dark}];
+    }
+    case 'monochromatic': turns=[0]; roles=['Base']; break;
+    case 'complementary': turns=[0,180]; roles=['Base','Complement']; break;
+    case 'analogous': turns=[0,30,-30,60,-60]; roles=['Base','Analogous +1','Analogous −1','Analogous +2','Analogous −2']; break;
+    case 'triadic': turns=[0,120,240]; roles=['Base','Triad 2','Triad 3']; break;
+    case 'split': turns=[0,150,210]; roles=['Base','Split 1','Split 2']; break;
+    case 'tetradic': turns=[0,90,180,270]; roles=['Base','Tetrad 2','Complement','Tetrad 4']; break;
   }
-  const count=Math.min(size,hues!.length); return hues!.slice(0,count).map((hue,index)=>({role:roles![index],hex:hslToHex(hue,s,l)}));
+  if(neutral){turns=[0];roles=['Base']}
+  const n=turns.length,rounds=Math.ceil(size/n),step=.76/(n===1?rounds:Math.max(4,rounds)),names=new Map<string,number>();
+  return Array.from({length:size},(_,i)=>{
+    const hue=rotate(h,turns[i%n]),role=roles[i%n],round=Math.floor(i/n);
+    if(!round)return {role,hex:i?hslToHex(hue,s,l):base};
+    // Out of hues: go round again at other lightnesses, evenly spread so that none repeat.
+    const light=.12+((l-.12+round*step)%.76+.76)%.76,kind=light>l?'tint':'shade',name=n===1?kind[0].toUpperCase()+kind.slice(1):`${role} ${kind}`,times=(names.get(name)??0)+1;names.set(name,times);
+    return {role:times>1?`${name} ${times}`:name,hex:hslToHex(hue,s,light)};
+  });
 }
 export function contrastRatio(a:string,b:string){
   const lum=(hex:string)=>{const c=Object.values(hexToRgb(hex)).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];};
@@ -86,6 +100,15 @@ export function siteTheme(colors:Swatch[]){
   const shift=(hex:string)=>{const c=hexToOklab(hex);return Math.hypot(c.a-p.a,c.b-p.b)};
   const accent=colors.reduce((best,c)=>shift(c.hex)>shift(best)?c.hex:best,primary);
   return {background,text,primary,accent};
+}
+export type Slot='background'|'text'|'primary'|'accent';
+/** The colours a person placed by hand, as positions in the palette, so they follow it when it changes. */
+export type Placed=Partial<Record<Slot,number>>;
+/** The sample site's theme, with hand-placed colours over the automatic ones. */
+export function paintSite(colors:Swatch[],placed:Placed){
+  const theme=siteTheme(colors),picked=(slot:Slot)=>{const i=placed[slot];return i===undefined?undefined:colors[i]?.hex};
+  const background=picked('background')??theme.background,readable=contrastRatio(theme.text,background)>=4.5;
+  return {background,text:picked('text')??(readable?theme.text:inkOn(background)),primary:picked('primary')??theme.primary,accent:picked('accent')??theme.accent};
 }
 export type Tone={bg:string;fg:string;surface:string;surfaceStrong:string;primary:string;primaryHover:string;onPrimary:string};
 /** Chromatic 38's own colours, taken from the palette. The theme only sets how light the backgrounds are: `primary` is the palette's own colour in both. */
@@ -134,9 +157,7 @@ export function shiftShade(shade:string,from:string,to:string){
   const s=lch(shade),f=lch(from),t=lch(to);
   const l=s.l>=f.l?t.l+(1-t.l)*(f.l<1?(s.l-f.l)/(1-f.l):0):t.l*s.l/f.l;
   const c=t.c*(f.neutral?1:Math.min(1.5,s.c/f.c)),a=c*Math.cos(t.h*Math.PI/180),b=c*Math.sin(t.h*Math.PI/180);
-  const x=(l+.3963377774*a+.2158037573*b)**3,y=(l-.1055613458*a-.0638541728*b)**3,z=(l-.0894841775*a-1.291485548*b)**3;
-  const channel=(v:number)=>255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055);
-  return rgbToHex(channel(4.0767416621*x-3.3077115913*y+.2309699292*z),channel(-1.2684380046*x+2.6097574011*y-.3413193965*z),channel(-.0041960863*x-.7034186147*y+1.707614701*z));
+  return oklabToHex(l,a,b);
 }
 /** The new colour for `hex`, or undefined when its family was not changed. */
 export function recolour(hex:string,families:readonly string[],changes:readonly Change[]):string|undefined {
@@ -157,20 +178,154 @@ export function overrideCss(variables:readonly(readonly [name:string,from:string
   return own.length||tokens.length?`:root {\n${[...own,...tokens].join('\n')}\n}\n`:'';
 }
 
-export type Recipe={base:string;harmony:Harmony;size:number;locks:Record<number,string>};
-const SIZES=[3,4,5,6,8];
+/** `placed` is how the sample site was painted. */
+export type Recipe={base:string;harmony:Harmony;size:number;locks:Record<number,string>;placed?:Placed};
+const SIZES=[3,4,5,6,8],SLOT_KEYS:Record<string,Slot>={b:'background',t:'text',p:'primary',a:'accent'};
 /** The palette as a query string, for links. */
-export function encodeRecipe({base,harmony,size,locks}:Recipe){
+export function encodeRecipe({base,harmony,size,locks,placed={}}:Recipe){
   const q=new URLSearchParams({base:base.slice(1),rule:harmony,size:String(size)}),kept=Object.entries(locks);
   if(kept.length)q.set('lock',kept.map(([i,hex])=>`${i}-${hex.slice(1)}`).join('.'));
+  const site=Object.entries(SLOT_KEYS).flatMap(([key,slot])=>placed[slot]===undefined?[]:[key+placed[slot]]);
+  if(site.length)q.set('site',site.join('.'));
   return q.toString();
 }
 /** Reads a link. It can come from anyone, so anything invalid falls back; without a valid base there is no palette. */
 export function decodeRecipe(query:string):Recipe|null {
   const q=new URLSearchParams(query),base=normalizeHex(q.get('base')??'');if(!base)return null;
-  const size=Number(q.get('size')),locks:Record<number,string>={};
+  const size=Number(q.get('size')),locks:Record<number,string>={},placed:Placed={};
   for(const part of (q.get('lock')??'').split('.')){const m=/^([0-7])-([\da-f]{6})$/i.exec(part);if(m)locks[Number(m[1])]=`#${m[2].toUpperCase()}`}
-  return {base,harmony:HARMONIES.find(h=>h.id===q.get('rule'))?.id??'chromatic38',size:SIZES.includes(size)?size:5,locks};
+  for(const part of (q.get('site')??'').split('.')){const m=/^([btpa])([0-7])$/.exec(part);if(m)placed[SLOT_KEYS[m[1]]]=Number(m[2])}
+  return {base,harmony:HARMONIES.find(h=>h.id===q.get('rule'))?.id??'chromatic38',size:SIZES.includes(size)?size:5,locks,...(Object.keys(placed).length?{placed}:{})};
+}
+/** The rule whose hues sit nearest to these colours. */
+export function closestHarmony(colors:readonly string[]):Harmony {
+  const hues=colors.filter(c=>!isNeutral(c)).map(c=>hexToHsl(c).h);if(hues.length<2)return 'monochromatic';
+  const rules:[Harmony,number[]][]=[['monochromatic',[0]],['analogous',[0,30,-30,60,-60]],['complementary',[0,180]],['split',[0,150,210]],['triadic',[0,120,240]],['tetradic',[0,90,180,270]]];
+  // A rule with more hues fits anything better, so each one costs a little.
+  const cost=(turns:number[])=>hues.reduce((sum,h)=>sum+Math.min(...turns.map(t=>hueGap(rotate(hues[0],t),h))),0)/hues.length+turns.length*2.5;
+  return rules.sort((x,y)=>cost(x[1])-cost(y[1]))[0][0];
+}
+/** A recipe that gives exactly these colours: whatever the rule would not produce is locked. */
+export function recipeFor(colors:readonly string[],harmony?:Harmony):Recipe {
+  const size=[...SIZES].reverse().find(n=>n<=colors.length)??3,rule=harmony&&(harmony!=='chromatic38'||colors.length===4)?harmony:closestHarmony(colors),locks:Record<number,string>={};
+  const made=generatePalette(colors[0],rule,size);colors.slice(0,size).forEach((hex,i)=>{if(made[i]?.hex!==hex)locks[i]=hex});
+  return {base:colors[0],harmony:rule,size,locks};
+}
+
+const WORDS:[number,string,string[]][]=[[12,'pink',['Peony','Lipstick']],[35,'red',['Ember','Brick']],[75,'orange',['Clay','Marigold']],[115,'yellow',['Brass','Citrus']],[175,'green',['Moss','Bottle']],[215,'teal',['Lagoon','Verdigris']],[280,'blue',['Harbour','Ink']],[325,'purple',['Plum','Iris']],[361,'pink',['Peony','Lipstick']]];
+/** A plain name, such as "deep blue". */
+export function nameColour(hex:string){
+  const {l,c,h,neutral}=lch(hex);
+  if(neutral)return l>.97?'white':l<.18?'black':l>.8?'pale grey':l<.4?'charcoal':'grey';
+  const word=WORDS.find(([end])=>h<end)![1];
+  return `${l>.85?'pale ':l<.42?'deep ':c<.08?'dusty ':c>.19?'vivid ':''}${word}`;
+}
+export type Character={name:string;word:string;warm:number;vivid:number;range:number;about:string;suits:string};
+/** What a palette feels like, worked out from its measurements alone: the same colours always read the same. */
+export function describePalette(colors:readonly string[]):Character {
+  const all=colors.map(lch),total=all.reduce((n,c)=>n+c.c,0)||1,warmth=all.reduce((n,c)=>n+(c.h<115||c.h>=325?c.c:0),0)/total;
+  const c=total===1&&all.every(x=>!x.c)?0:total/all.length,l=all.reduce((n,x)=>n+x.l,0)/all.length,range=Math.max(...all.map(x=>x.l))-Math.min(...all.map(x=>x.l));
+  const strong=all.filter(x=>!x.neutral),spread=Math.max(0,...strong.flatMap(x=>strong.map(y=>hueGap(x.h,y.h)))),warm=warmth>.6,cool=warmth<.4;
+  const earthy=strong.length>0&&strong.every(x=>x.h>35&&x.h<165);
+  const [word,about,suits]=c<.03?['Minimal','Almost no colour, so light and dark do the work.','galleries, documentation and quiet product pages']
+    :l<.45&&c<.1?['Industrial','Dark and restrained, like painted steel.','tools, dashboards and hardware']
+    :earthy&&c<.15?['Organic','Earth and leaf hues at a natural strength.','food, outdoors and craft']
+    :c<.1&&range>.45?['Editorial','Muted colours with a wide step from light to dark.','magazines, portfolios and long reads']
+    :warm&&c<.14?['Nostalgic','Warm and a little faded, like an old print.','cafés, records and storytelling']
+    :cool&&c>.14&&spread<110?['Futuristic','Cool, saturated and close together.','software, music and launches']
+    :range>.5?['Cinematic','Strong colour held between deep shadow and bright light.','posters, film and landing pages']
+    :spread>110&&l>.6?['Playful','Bright hues from opposite sides of the wheel.','games, events and things for children']
+    :c>.17?['Brutalist','Full-strength colour with little to soften it.','posters, streetwear and loud headlines']
+    :['Balanced','No single quality takes over.','brands that need to work everywhere'];
+  const lead=all[0].neutral?all.reduce((a,b)=>b.c>a.c?b:a):all[0],warmLead=lead.h<115||lead.h>=325,pair=WORDS.find(([end])=>lead.h<end)![2];
+  const noun=lead.neutral?(l>.6?'Chalk':'Graphite'):pair[colors.reduce((n,x)=>n+parseInt(x.slice(1),16),0)%pair.length];
+  const first=c<.03?'Quiet':l>.8?'Pale':l<.45?'Midnight':c>.17?'Electric':c<.09?'Dusty':warmLead?'Warm':'Cool';
+  return {name:`${first} ${noun}`,word,warm:c<.01?.5:warmth,vivid:Math.min(1,c/.25),range,about,suits};
+}
+
+const linear=(hex:string)=>Object.values(hexToRgb(hex)).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+const encoded=(rgb:number[])=>{const [r,g,b]=rgb.map(v=>{const x=Math.min(1,Math.max(0,v));return 255*(x<=.0031308?12.92*x:1.055*x**(1/2.4)-.055)});return rgbToHex(r,g,b)};
+function oklabToHex(L:number,a:number,b:number){
+  const x=(L+.3963377774*a+.2158037573*b)**3,y=(L-.1055613458*a-.0638541728*b)**3,z=(L-.0894841775*a-1.291485548*b)**3;
+  return encoded([4.0767416621*x-3.3077115913*y+.2309699292*z,-1.2684380046*x+2.6097574011*y-.3413193965*z,-.0041960863*x-.7034186147*y+1.707614701*z]);
+}
+/** Mixes as the eye does, so the middle does not go grey. */
+export function mix(x:string,y:string,t:number){const p=hexToOklab(x),q=hexToOklab(y);return oklabToHex(p.L+(q.L-p.L)*t,p.a+(q.a-p.a)*t,p.b+(q.b-p.b)*t)}
+/** Nine steps from light to dark at the colour's own hue. */
+export const scale=(hex:string)=>[.9,.72,.5,.25,0,.2,.4,.6,.78].map((t,i)=>mix(hex,i<4?'#FFFFFF':'#000000',t));
+/** One colour in the notations people paste. */
+export function notations(hex:string){
+  const {r,g,b}=hexToRgb(hex),{h,s,l}=hexToHsl(hex),hsv=hexToHsv(hex),o=lch(hex),n=(v:number)=>Math.round(v);
+  return [['HEX',hex],['RGB',`rgb(${r} ${g} ${b})`],['HSL',`hsl(${n(h)} ${n(s*100)}% ${n(l*100)}%)`],['HSV',`${n(hsv.h)}° ${n(hsv.s*100)}% ${n(hsv.v*100)}%`],['OKLCH',`oklch(${(o.l*100).toFixed(1)}% ${o.c.toFixed(3)} ${o.c<.002?0:n(o.h)})`]] as const;
+}
+
+export type Vision='normal'|'protanopia'|'deuteranopia'|'tritanopia'|'grey';
+// Machado, Oliveira and Fernandes (2009), full severity, on linear RGB.
+const MATRICES:Record<'protanopia'|'deuteranopia'|'tritanopia',number[][]>={
+  protanopia:[[.152286,1.052583,-.204868],[.114503,.786281,.099216],[-.003882,-.048116,1.051998]],
+  deuteranopia:[[.367322,.860646,-.227968],[.280085,.672501,.047413],[-.01182,.04294,.968881]],
+  tritanopia:[[1.255528,-.076749,-.178779],[-.078411,.930809,.147602],[.004733,.691367,.3039]],
+};
+/** Roughly how a colour looks with a colour vision deficiency, or printed in grey. */
+export function simulate(hex:string,vision:Vision){
+  if(vision==='normal')return hex;
+  const rgb=linear(hex);
+  return encoded(vision==='grey'?Array(3).fill(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]):MATRICES[vision].map(row=>row.reduce((n,k,i)=>n+k*rgb[i],0)));
+}
+/** Pairs, by position, that are easy to tell apart normally but not with this vision. */
+export function lookalikes(colors:readonly string[],vision:Vision){
+  const seen=colors.map(c=>simulate(c,vision)),out:[number,number][]=[];
+  for(let i=0;i<colors.length;i++)for(let j=i+1;j<colors.length;j++)if(oklabDistance(seen[i],seen[j])<.07&&oklabDistance(colors[i],colors[j])>=.1)out.push([i,j]);
+  return out;
+}
+/** The nearest lightness of `hex` that reaches `need` on `on`. Black or white when its own hue cannot. */
+export function readable(hex:string,on:string,need=4.5){
+  if(contrastRatio(hex,on)>=need)return hex;
+  const {h,s,l}=hexToHsl(hex);
+  for(let step=.01;step<=1;step+=.01)for(const next of [l-step,l+step])if(next>=0&&next<=1){const c=hslToHex(h,s,next);if(contrastRatio(c,on)>=need)return c}
+  return inkOn(on);
+}
+/** Every colour an interface needs, worked out from the four that were chosen. Text colours reach 4.5:1 where they are used. */
+export function siteTokens({background,text,primary,accent}:Record<Slot,string>){
+  const surface=mix(background,text,.05),on=(hex:string)=>readable(hex,surface,4.6);
+  const signal=(hue:number)=>{const c=hslToHex(hue,.7,.4);return contrastRatio(c,background)>=4.5&&contrastRatio(c,surface)>=4.5?c:on(c)};
+  return {background,surface,text,muted:on(mix(text,background,.35)),border:mix(background,text,.18),primary,'on-primary':inkOn(primary),secondary:mix(background,primary,.16),'on-secondary':readable(text,mix(background,primary,.16)),accent,'on-accent':inkOn(accent),success:signal(145),warning:signal(35),error:signal(4)};
+}
+
+export type Stop={hex:string;at:number};
+export type Gradient={type:'linear'|'radial'|'conic';angle:number;stops:readonly Stop[]};
+/** The gradient in CSS. Stops in between are written out, mixed in OKLab, so it looks the same in browsers without `in oklab`. */
+export function gradientCss({type,angle,stops}:Gradient,smooth=true){
+  const list=[...stops].sort((a,b)=>a.at-b.at),full=list.flatMap((s,i)=>{
+    const next=list[i+1];if(!smooth||!next||next.at-s.at<2||s.hex===next.hex)return [s];
+    return [s,...[.25,.5,.75].map(t=>({hex:mix(s.hex,next.hex,t),at:s.at+(next.at-s.at)*t}))];
+  }).map(s=>`${s.hex} ${+s.at.toFixed(1)}%`).join(', ');
+  return type==='linear'?`linear-gradient(${Math.round(angle)}deg, ${full})`:type==='radial'?`radial-gradient(circle, ${full})`:`conic-gradient(from ${Math.round(angle)}deg, ${full})`;
+}
+
+export type Pick={hex:string;share:number;x:number;y:number};
+/** The main colours of an image (RGBA bytes), each with a place where it can be seen. No randomness: an image always gives the same colours. */
+export function extractColours(data:ArrayLike<number>,width:number,count:number):Pick[] {
+  const bins=new Map<number,{n:number;r:number;g:number;b:number;at:number}>();let total=0;
+  for(let i=0;i<data.length;i+=4){
+    if(data[i+3]<128)continue;
+    const key=(data[i]>>4)<<8|(data[i+1]>>4)<<4|data[i+2]>>4,bin=bins.get(key);total++;
+    if(bin){bin.n++;bin.r+=data[i];bin.g+=data[i+1];bin.b+=data[i+2]}else bins.set(key,{n:1,r:data[i],g:data[i+1],b:data[i+2],at:i/4});
+  }
+  const dots=[...bins.values()].map(b=>{const hex=rgbToHex(b.r/b.n,b.g/b.n,b.b/b.n);return {hex,n:b.n,at:b.at,...hexToOklab(hex)}}).sort((a,b)=>b.n-a.n);
+  if(!dots.length)return [];
+  const gap=(p:{L:number;a:number;b:number},q:{L:number;a:number;b:number})=>Math.hypot(p.L-q.L,(p.a-q.a)*1.6,(p.b-q.b)*1.6); // hue counts for more than shading
+  let centres:{L:number;a:number;b:number}[]=[dots[0]];
+  while(centres.length<Math.min(count,dots.length))centres.push(dots.reduce((best,d)=>{const score=Math.min(...centres.map(c=>gap(c,d)))*Math.sqrt(Math.min(d.n,total*.05));return score>best.score?{d,score}:best},{d:dots[0],score:-1}).d);
+  const nearest=(d:typeof dots[number])=>centres.reduce((b,c,i)=>gap(c,d)<gap(centres[b],d)?i:b,0);
+  for(let round=0;round<8;round++){
+    const sums=centres.map(()=>({n:0,L:0,a:0,b:0}));
+    for(const d of dots){const s=sums[nearest(d)];s.n+=d.n;s.L+=d.L*d.n;s.a+=d.a*d.n;s.b+=d.b*d.n}
+    centres=sums.map((s,i)=>s.n?{L:s.L/s.n,a:s.a/s.n,b:s.b/s.n}:centres[i]);
+  }
+  const shares=centres.map(()=>0);for(const d of dots)shares[nearest(d)]+=d.n;
+  return centres.map((c,i)=>{const d=dots.reduce((b,x)=>gap(c,x)<gap(c,b)?x:b);return {hex:d.hex,share:shares[i]/total,x:d.at%width,y:Math.floor(d.at/width)}})
+    .filter((p,i,all)=>all.findIndex(q=>q.hex===p.hex)===i).sort((x,y)=>y.share*(.03+lch(y.hex).c)-x.share*(.03+lch(x.hex).c)); // the colour that carries the picture first
 }
 
 export type ExportFormat='css'|'themes'|'tailwind'|'shadcn'|'figma'|'json';

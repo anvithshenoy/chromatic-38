@@ -1,2 +1,3 @@
 painted-brick.webp: "Painted Brick" from Poly Haven, CC0. https://polyhaven.com/a/painted_brick
 Converted to greyscale so the palette can tint it.
+can-near.webp, can-small.webp: the spray can in src/models, rendered (and blurred) in grey.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import * as THREE from 'three';
-import { CAN_SCALE, loadCan, paintable, studioLight } from './can';
+import { CAN_SCALE, loadCan, makeValve, paintable, studioLight } from './can';
 import { inkOn, type Swatch } from './colorEngine';
 
 export type Pose={held:number;lean:number;spraying:boolean;still:boolean;seconds:number};
@@ -20,10 +20,8 @@ export default function CanModel({swatch,draw,wake}:{swatch:Swatch;draw:MutableR
     const key=new THREE.DirectionalLight('#fff4e6',2.4);key.position.set(-3,4,5);scene.add(key);
     loadCan().then(async loaded=>{
       if(gone)return loaded.dispose();
-      const skin=paintable(loaded.source),pivot=new THREE.Group(),can=new THREE.Group(),plastic=new THREE.MeshStandardMaterial({color:'#e9e9e6',roughness:.45});
-      // The model has nothing under its cap, so the valve is added here.
-      const cone=new THREE.CylinderGeometry(.011,.0317,.014,40),nozzle=new THREE.CylinderGeometry(.0075,.0085,.016,28);cone.translate(0,.174,0);nozzle.translate(0,.186,0);
-      can.add(new THREE.Mesh(loaded.geometry,skin.material),new THREE.Mesh(cone,new THREE.MeshStandardMaterial({color:'#9a9da3',metalness:.9,roughness:.35})),new THREE.Mesh(nozzle,plastic));
+      const skin=paintable(loaded.source),pivot=new THREE.Group(),can=new THREE.Group();
+      can.add(new THREE.Mesh(loaded.geometry,skin.material),makeValve().valve);
       const scale=CAN_SCALE*.66;can.scale.setScalar(scale);can.position.y=-.188*scale;
       pivot.position.set((NOZZLE.x-BOX/2)/px,(BOX/2-NOZZLE.y)/px,0);pivot.add(can);scene.add(pivot);
       const paint=new THREE.Color(),ink=new THREE.Color();
