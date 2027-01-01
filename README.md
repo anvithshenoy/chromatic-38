@@ -23,7 +23,7 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - The palette is kept in the address, so a link or a reload brings it back, with locked colours and the painted sample site. Older links, which have no `v=2`, keep the colours they were shared with.
 - Exports: CSS, CSS for light and dark, SCSS, Tailwind v4, shadcn/ui, Figma design tokens, SwiftUI, Android XML and JSON.
 - Compare two saved palettes, see the colours they share, and open a mix of both.
-- Tools (`/tools`): shadows, a fluid text and spacing scale, component styles, background patterns, and blob and wave shapes in the palette's colours. Shapes also copy as SVG. Copy link shares the palette with these settings (`tools=` in the address). Each has a few modes, previews in light and dark, and copies as CSS with both.
+- Tools (`/tools`): shadows, a fluid text and spacing scale, component styles, background patterns, and blob and wave shapes in the palette's colours. Shapes also copy as SVG. Copy link shares the palette with these settings (`tools=` in the address). The starter page is a finished one-file web page that uses all of it. Each has a few modes, previews in light and dark, and copies as CSS with both.
 - Tooltips on controls, by pointer, keyboard or touch.
 - Recoloured previews can be compared with the original, and warn about text that became hard to read, with a colour that fixes it.
 - Spray tools: four nozzles (one throws drops), mixing with paint already there, spraying behind the words, undo and redo (Ctrl+Z, Ctrl+Shift+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
@@ -98,6 +98,7 @@ src/
   Art.tsx, art.ts  Artwork and gradients
   Compare.tsx      Two saved palettes side by side
   Tools.tsx, css.ts  Shadows, sizes, components, patterns and shapes, as CSS
+  starter.ts       The starter page, as one HTML file
   Tip.tsx          Tooltips (`data-tip`) and help buttons
   wall.ts          Saves the wall as an image
   sound.ts         Hiss and rattle

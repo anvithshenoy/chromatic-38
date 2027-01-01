@@ -1,16 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Code, Copy, Link as LinkIcon, Moon, RotateCcw, Shuffle, Sun } from 'lucide-react';
+import { Code, Copy, Download, Link as LinkIcon, Moon, RotateCcw, Shuffle, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Select, Tabs } from './Controls';
 import { Tag } from './Spray';
 import { Help } from './Tip';
 import { decodeTools, DEFAULTS, demoCss, encodeTools, HOVERS, inkAt, LIMITS, partColours, PARTS, patternColours, PATTERNS, PRESETS, readTools, SCALES, SHADOWS, SHAPES, shapeSvg, sizeAt, spaceSteps, textSteps, THICK, toolCss, type Mode, type Piece, type Tools as Settings } from './css';
+import { starterPage } from './starter';
 import { contrastRatio, describePalette, type Swatch } from './colorEngine';
 
 const KEY='chromatic38-tools';
 const MODES=[['light','Light','See everything on a light page.'],['dark','Dark','See everything on a dark page. The copied CSS always has both.']] as const;
-const JUMPS=[['shadow','Shadows'],['type','Text'],['parts','Components'],['pattern','Patterns'],['shape','Shapes']] as const;
+const JUMPS=[['shadow','Shadows'],['type','Text'],['parts','Components'],['pattern','Patterns'],['shape','Shapes'],['page','Page']] as const;
 const SCREENS=[['phone','Phone','Sizes on a screen 360 pixels wide.'],['desktop','Desktop','Sizes on a screen 1240 pixels wide or more.']] as const;
 const DARK=[{value:'device',label:"The visitor's device"},{value:'attribute',label:'A switch on your site'}] as const;
 
@@ -36,7 +37,7 @@ const About=({options,value}:{options:readonly (readonly [string,string,string])
 const Inks=({palette,value,onChange}:{palette:Swatch[];value:number;onChange:(i:number)=>void})=><div className="inks" role="group" aria-label="Colour"><span className="field-label">Colour</span>{palette.map((s,i)=><button type="button" key={i} className="chip" style={{background:s.hex}} aria-pressed={i===value%palette.length} aria-label={`${s.role} ${s.hex}`} data-tip={`${s.role} ${s.hex}`} onClick={()=>onChange(i)}/>)}</div>;
 
 /** Shadows, sizes, components, patterns and shapes in the palette's colours, as CSS to take away. */
-export default function Tools({palette,link}:{palette:Swatch[];link:string}){
+export default function Tools({palette,link,onSave}:{palette:Swatch[];link:string;onSave:(name:string,content:string,type:string)=>void}){
   const [mine]=useState<Settings>(()=>{try{return readTools(localStorage.getItem(KEY))}catch{return DEFAULTS}}),[sent]=useState(()=>decodeTools(location.search)),[tools,setTools]=useState(sent??mine),{shadow,type,parts,pattern,shape}=tools;
   const [mode,setMode]=useState<Mode>(()=>document.documentElement.dataset.theme==='dark'?'dark':'light'),[screen,setScreen]=useState<'phone'|'desktop'>('desktop');
   useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(tools))}catch{/* storage blocked: lasts for this visit */}},[tools]);
@@ -45,7 +46,11 @@ export default function Tools({palette,link}:{palette:Swatch[];link:string}){
     history.replaceState(history.state,'',location.pathname+location.hash); // or a reload would bring the link's settings back over your changes
     if(encodeTools(sent)!==encodeTools(mine))toast('Opened the settings in this link',{id:'sent',duration:10000,action:{label:'Use mine',onClick:()=>setTools(mine)}});
   },[sent,mine]);
-  const share=async()=>{try{await navigator.clipboard.writeText(`${location.origin}/tools?${link}&tools=${encodeTools(tools)}`);toast.success('Link copied',{description:'It opens this palette with these settings.'})}catch{toast('Clipboard unavailable')}};
+  const address=`${location.origin}/tools?${link}&tools=${encodeTools(tools)}`,page=(show?:Mode)=>starterPage(tools,palette,{name:describePalette(palette.map(s=>s.hex)).name,link:address,show});
+  // The preview waits for a pause, since each change loads the page again.
+  const next=page(mode),[preview,setPreview]=useState(next);
+  useEffect(()=>{const timer=setTimeout(()=>setPreview(next),300);return()=>clearTimeout(timer)},[next]);
+  const share=async()=>{try{await navigator.clipboard.writeText(address);toast.success('Link copied',{description:'It opens this palette with these settings.'})}catch{toast('Clipboard unavailable')}};
   const set=<K extends Exclude<keyof Settings,'dark'>>(key:K,to:Partial<Settings[K]>)=>setTools(t=>({...t,[key]:{...t[key],...to}}));
   const copy=async(piece:Piece,name:string)=>{try{await navigator.clipboard.writeText(toolCss(piece,tools,palette));toast.success(`${name} copied`,{description:'Paste it into your stylesheet.'})}catch{toast('Clipboard unavailable')}};
   const take=(piece:Piece,name:string)=><div className="tool-take"><button className="button" onClick={()=>copy(piece,name)}><Copy size={15}/> Copy this CSS</button><details><summary>Show the CSS</summary><pre tabIndex={0} aria-label={`${name} CSS`}>{toolCss(piece,tools,palette)}</pre></details></div>;
@@ -118,5 +123,11 @@ export default function Tools({palette,link}:{palette:Swatch[];link:string}){
       <div className="tool-main"><div className="tool-demo shape-stage" data-wavy={wavy||undefined}>{wavy&&<div><h3>Your section ends here</h3><p>The wave takes over from a straight edge.</p></div>}<div className="ui-shape"/></div>
         <p className="tool-hint">{wavy?'Put an empty element with this class last in the section, and give the next section the same colour. For a top edge, add rotate: 180deg.':'The class works on an empty element, a photo or a video.'}{contrastRatio(inkAt(palette,shape.colour),c.background)<1.15&&' This colour almost matches the page behind it, so try another.'}</p>
         <div className="button-row"><button className="button" onClick={()=>set('shape',{seed:Math.floor(Math.random()*LIMITS.seed[1])})}><Shuffle size={15}/> Another one</button><button className="button" data-tip="The shape as a picture, for Figma or an image file" onClick={copySvg}><Code size={15}/> Copy SVG</button></div>{take('shape','Shape')}</div></section>
+
+    <section className="tool" aria-labelledby="tool-page"><div className="tool-side"><h2 id="tool-page"><Tag colour={palette[6%palette.length].hex} index={6%palette.length}>Starter page</Tag></h2><p>A small finished web page that uses everything above. It is one HTML file, so you can open it straight away and replace the words.</p>
+      <p className="mode-note">{tools.dark==='device'?"It follows the visitor's light or dark setting.":'It has its own light and dark button, and remembers the choice.'} The link to these settings is saved at the top of the file.</p>
+      <div><button className="button primary" onClick={()=>{onSave('chromatic-38-starter.html',page(),'text/html');toast.success('Starter page downloaded',{description:'Open it in a browser to see it, or in a text editor to change it.'})}}><Download size={15}/> Download the page</button></div></div>
+      <div className="tool-main"><Tabs id="page-mark" label="Page width" options={SCREENS.map(([id,name])=>[id,name] as const)} value={screen} onChange={setScreen}/>
+        <iframe className="page-stage" data-phone={screen==='phone'||undefined} title="Starter page preview" sandbox="" srcDoc={preview}/></div></section>
   </div>;
 }

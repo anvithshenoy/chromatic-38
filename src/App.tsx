@@ -152,7 +152,7 @@ export default function App(){
       </Curtain>
       </>}/>
       <Route path="/art" element={<Guard fallback={<div className="wrap panel"><p>This page could not be loaded. Reload to try again.</p></div>}><Suspense fallback={<div className="wrap panel art-wait"/>}><Art palette={palette} onRandom={generateRandom}/></Suspense></Guard>}/>
-      <Route path="/tools" element={<Guard fallback={<div className="wrap panel"><p>This page could not be loaded. Reload to try again.</p></div>}><Suspense fallback={<div className="wrap panel art-wait"/>}><Tools palette={palette} link={link}/></Suspense></Guard>}/>
+      <Route path="/tools" element={<Guard fallback={<div className="wrap panel"><p>This page could not be loaded. Reload to try again.</p></div>}><Suspense fallback={<div className="wrap panel art-wait"/>}><Tools palette={palette} link={link} onSave={exportFile}/></Suspense></Guard>}/>
       <Route path="/scanner" element={<>
       <div className="wrap panel">
         <div className="panel-heading"><div><h1>{tag('Find the colours in a website',0)}</h1><p>Enter a public web address. You get the colours the site uses and what each one is for, and you can start a palette from any of them.</p></div></div>

@@ -492,6 +492,8 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .shape-stage[data-wavy]{place-items:end stretch;grid-template-rows:1fr auto;padding:0}
 .shape-stage[data-wavy]>div:first-child{display:grid;gap:.5rem;align-self:center;padding:2rem clamp(1.25rem,4vw,3rem)}
 .shape-stage[data-wavy] .ui-shape{width:100%}
+.page-stage{display:block;width:100%;height:min(44rem,80svh);border:1px solid var(--line-strong);border-radius:.75rem;background:var(--bg)}
+.page-stage[data-phone]{max-width:360px;margin-inline:auto}
 .tool-take{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:.5rem 1.25rem}
 .tool-take summary{width:fit-content;min-height:2.75rem;padding:.65rem 0;font-size:.875rem;cursor:pointer}
 .tool-take pre{max-height:22rem;margin:0;padding:1rem;overflow:auto;border:1px solid var(--line);border-radius:.6rem;background:var(--surface);font:.75rem/1.6 var(--mono)}
