@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { oklabDistance } from '../src/colorEngine.ts';
 import { isPublicAddress, parseTarget, proxyUrl, resolvePublic, startProxy } from '../server/network.ts';
 import { handlePreview, planRepaint, readPairs } from '../server/preview.ts';
-import { clientOf, handleScan, summarise } from '../server/scan.ts';
+import { clientOf, countVisit, handleScan, summarise } from '../server/scan.ts';
 
 test('only public addresses are allowed', () => {
   for (const ip of ['127.0.0.1', '0.0.0.0', '10.1.2.3', '172.31.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '168.63.129.16', '224.0.0.1', '255.255.255.255',
@@ -106,4 +106,10 @@ test('text pairs from a page are checked', () => {
   assert.deepEqual(readPairs([{ text: [0, 0, 0], background: [255, 255, 255], large: false, count: 2, sample: 'x'.repeat(99) }, null, { text: 'red' }]),
     [{ text: '#000000', background: '#FFFFFF', large: false, count: 2, sample: 'x'.repeat(40) }]);
   assert.deepEqual(readPairs('nope'), []);
+});
+
+test('one visitor and the whole day are both limited', () => {
+  for (let i = 0; i < 10; i++) countVisit('203.0.113.9');
+  assert.throws(() => countVisit('203.0.113.9'), /in a minute/);
+  assert.throws(() => countVisit('203.0.113.10', 5), /limit for today/);
 });

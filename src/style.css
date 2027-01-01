@@ -324,7 +324,9 @@ dd{margin-top:.35rem;color:var(--muted);max-width:60ch}
 
 /* Spray can: docked in the corner, or in your hand */
 .paint-layer{position:absolute;inset:0;z-index:4;width:100%;height:100%;pointer-events:none}
-main{position:relative;overflow-x:clip}
+.paint-layer[data-under]{z-index:-1}
+.hero-scene{isolation:isolate}
+main{position:relative;isolation:isolate;overflow-x:clip}
 .spray-area{position:fixed;inset:0;z-index:30;cursor:none;touch-action:none}
 .spray-can{position:fixed;top:0;left:0;z-index:31;width:320px;height:320px;transform-origin:0 0;pointer-events:none;transition:opacity .2s}
 .spray-can[data-hidden]:not([data-working]){opacity:0}
@@ -428,6 +430,26 @@ main{position:relative;overflow-x:clip}
 .kit-alert{padding:.6rem .8rem;border:1px solid var(--tone);border-radius:.5rem;background:var(--t-surface);color:var(--tone);font-weight:600}
 [data-template=kit] .site-card{background:var(--t-surface);border:1px solid var(--t-border)}
 
+/* Comparing saved palettes */
+.library-grid .compare-pick{float:right;margin-right:1.15rem}
+.compare-pick[aria-pressed=true]{font-weight:600;background-size:100% 1.5px}
+.compare-hint{margin-bottom:1rem;color:var(--muted)}
+.compare{scroll-margin-top:6rem;display:grid;gap:1.25rem;margin-bottom:2rem;padding:1.5rem}
+.compare-side{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);align-items:center;gap:.75rem 1.5rem}
+.compare-side>div:first-child{display:flex;align-items:center;gap:.75rem}
+.compare-bar{display:flex;flex:1 1 14rem;height:3.5rem;overflow:hidden;border-radius:.6rem}
+.compare-bar span{flex:1;display:grid;place-items:center}
+.compare dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem 2.5rem}
+.compare dt{font-size:.875rem}
+.compare dd{display:flex;align-items:center;gap:1rem;max-width:none;margin-top:.5rem}
+.compare dd .mono{width:2.4rem}
+.compare dd .mono:last-child{text-align:right}
+.compare dd i{position:relative;flex:1;height:2px;background:var(--line)}
+.compare dd u{position:absolute;top:0;height:2px;background:var(--fg)}
+.compare dd b{position:absolute;top:50%;width:1rem;aspect-ratio:1;border:2px solid var(--fg);border-radius:50%;translate:-50% -50%}
+.compare-mix{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+.splat{width:4px;height:4px;box-shadow:-5px -4px 0 -1px,5px -5px,6px 4px 0 1px,-4px 6px 0 -.5px}
+
 /* Art */
 .art-wait{min-height:100svh}
 .art-palette{flex:none;display:flex;align-items:center;gap:.9rem}
@@ -480,6 +502,8 @@ main{position:relative;overflow-x:clip}
   .method-grid{padding-block:3.5rem}
 }
 @media(max-width:700px){
+  .compare{padding:1rem}
+  .compare-side{grid-template-columns:minmax(0,1fr)}
   .bend,.check{padding-block:3.5rem}
   .personality .dna{width:72px;height:72px}
   .ramp .mono{display:none}

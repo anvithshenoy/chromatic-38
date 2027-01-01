@@ -31,6 +31,17 @@ test('links, spraying, undo and respraying work in a browser', { timeout: 60_000
   assert.ok(await painted(page) > 1000);
   await page.getByRole('button', { name: 'Undo' }).click();
   assert.equal(await painted(page), 0);
+  await page.getByRole('button', { name: 'Redo' }).click();
+  assert.ok(await painted(page) > 1000);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  // Behind the words, in drops: on the other layer, and still one step to undo.
+  await page.getByRole('button', { name: 'Behind the words' }).click();
+  await page.getByRole('button', { name: 'Splatter nozzle' }).click();
+  await page.mouse.move(200, 300); await page.mouse.down(); await page.mouse.move(600, 420, { steps: 8 }); await page.waitForTimeout(200); await page.mouse.up();
+  assert.equal(await page.locator('.paint-layer[data-under][data-painted]').count(), 1);
+  assert.ok(await painted(page) > 1000);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.equal(await painted(page), 0);
 
   // Put the can back, then paint the sample site: one can dragged on, one tapped.
   await page.keyboard.press('Escape');

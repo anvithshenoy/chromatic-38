@@ -6,6 +6,8 @@ import { ScanError, parseTarget, proxyUrl, resolvePublic, startProxy } from './n
 
 const MAX_BODY = 4096;
 export const VIEW = { width: 1280, height: 800 };
+/** Across all visitors, so a pay-per-use host cannot run up a bill. */
+const SCANS_PER_DAY = Number(process.env.SCANS_PER_DAY) || 1000;
 const MAX_CONCURRENT = 2, SCANS_PER_MINUTE = 10, MAX_COLOURS = 12;
 
 const WEIGHT: Record<Kind, number> = { page: 40, logo: 8, action: 6, link: 2, heading: 3, text: 1, surface: 2, border: 1, graphic: 1 };
@@ -92,7 +94,7 @@ export async function scan(input: unknown) {
   try { return await site.run(readColours(site.page)); } finally { await site.close(); }
 }
 
-let active = 0, minute = 0;
+let active = 0, minute = 0, day = 0, today = 0;
 const hits = new Map<string, number>();
 /** The visitor's address. Behind proxies it is the entry the outermost trusted one added; anything further left can be forged. */
 export function clientOf(req: Pick<IncomingMessage, 'headers' | 'socket'>, proxies = Number(process.env.TRUSTED_PROXIES) || 0) {
@@ -100,12 +102,15 @@ export function clientOf(req: Pick<IncomingMessage, 'headers' | 'socket'>, proxi
   return (proxies > 0 && chain.at(-proxies)) || req.socket.remoteAddress || '';
 }
 // shortcut: in-memory limits, move them to a shared store when running several instances
-export function countVisit(client: string) {
+export function countVisit(client: string, perDay = SCANS_PER_DAY) {
   const now = Math.floor(Date.now() / 60_000);
   if (now !== minute) { minute = now; hits.clear(); }
   const used = (hits.get(client) ?? 0) + 1;
   hits.set(client, used);
   if (used > SCANS_PER_MINUTE) throw new ScanError('Too many scans. Try again in a minute.', 429);
+  const date = Math.floor(now / 1440);
+  if (date !== day) { day = date; today = 0; }
+  if (++today > perDay) throw new ScanError('The scanner has reached its limit for today. Try again tomorrow.', 429);
 }
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {

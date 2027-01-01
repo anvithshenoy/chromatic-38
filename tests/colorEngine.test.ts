@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contrastIssues, decodeRecipe, encodeRecipe, EXPORTS, exportPalette, contrastRatio, interfaceTone, rgbToHex, hexToRgb, familyAt, familyOf, generatePalette, groupShades, HARMONIES, hexToHsv, hsvToHex, inkOn, overrideCss, recolour, shiftShade, siteTheme, paintSite, closestHarmony, describePalette, extractColours, gradientCss, isNeutral, lookalikes, mix, notations, readable, recipeFor, simulate, siteTokens } from '../src/colorEngine.ts';
+import { contrastIssues, decodeRecipe, encodeRecipe, EXPORTS, exportPalette, contrastRatio, interfaceTone, rgbToHex, hexToRgb, familyAt, familyOf, generatePalette, groupShades, HARMONIES, hexToHsv, hsvToHex, inkOn, overrideCss, recolour, shiftShade, siteTheme, paintSite, closestHarmony, describePalette, extractColours, gradientCss, isNeutral, lookalikes, mix, notations, readable, mergePalettes, recipeFor, sharedColours, simulate, siteTokens } from '../src/colorEngine.ts';
 
 test('contrastRatio matches WCAG reference values', () => {
   assert.equal(contrastRatio('#000000', '#FFFFFF').toFixed(2), '21.00');
@@ -80,6 +80,7 @@ test('every export holds every colour, under its own name', () => {
     const out = exportPalette(value, colors, { base: '#2477F2', harmony: 'monochromatic', size: 5, locks: {} });
     if (value !== 'shadcn') for (const c of colors) assert.ok(out.includes(c.hex), `${value} ${c.hex}`);
     if (value === 'figma' || value === 'json') assert.ok(JSON.parse(out));
+    else if (value === 'android') assert.equal(out.split('<color ').length - 1, out.split('</color>').length - 1);
     else assert.equal(out.split('{').length, out.split('}').length);
     if (value === 'figma') assert.equal(Object.keys(JSON.parse(out).color).length, colors.length);
   }
@@ -168,4 +169,26 @@ test('an image gives its main colours, and where they are', () => {
   assert.deepEqual(found.map(c => c.hex), ['#C81E1E', '#1428A0']);
   assert.ok(Math.abs(found[0].share - 2 / 3) < .01 && found[1].x >= 24 && found[1].x < 36);
   assert.deepEqual(extractColours(new Uint8ClampedArray(16), 2, 5), []);
+});
+
+test('links from before the base came first keep the colours they were shared with', () => {
+  const shown = (query: string) => { const r = decodeRecipe(query)!; return generatePalette(r.base, r.harmony, r.size).map((c, i) => r.locks[i] ?? c.hex); };
+  assert.deepEqual(shown('base=C2410C&rule=analogous&size=5'), ['#C20C8D', '#C20C32', '#C2410C', '#C29C0C', '#8DC20C']); // as the live site showed it
+  assert.equal(shown('base=C2410C&rule=analogous&size=5&lock=1-123456')[1], '#123456');
+  assert.equal(shown('base=2477F2&rule=monochromatic&size=5').length, 5);
+  assert.equal(shown('v=2&base=C2410C&rule=analogous&size=5')[0], '#C2410C');
+  for (const rule of ['analogous', 'monochromatic']) { const q = `base=C2410C&rule=${rule}&size=4`; assert.deepEqual(shown(encodeRecipe(decodeRecipe(q)!)), shown(q)); }
+});
+
+test('comparing and merging palettes', () => {
+  const a = ['#2477F2', '#B1F224', '#111111'], b = ['#2578F0', '#FF5500', '#121212', '#FFFFFF'];
+  assert.deepEqual(sharedColours(a, b).sort(), [[0, 0], [2, 2]]);
+  const mixed = mergePalettes(a, b);
+  assert.equal(mixed[0], a[0]); assert.equal(mixed.length, 5); assert.ok(mixed.includes('#FF5500') && !mixed.includes('#2578F0'));
+  assert.deepEqual(mergePalettes(['#000000'], ['#000000']), ['#000000']);
+});
+
+test('analogous exports name plus and minus apart', () => {
+  const out = exportPalette('css', generatePalette('#C2410C', 'analogous', 5), { base: '#C2410C', harmony: 'analogous', size: 5, locks: {} });
+  assert.ok(out.includes('--color-analogous-plus-1:') && out.includes('--color-analogous-minus-1:'));
 });

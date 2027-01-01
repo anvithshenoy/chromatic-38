@@ -183,7 +183,7 @@ export type Recipe={base:string;harmony:Harmony;size:number;locks:Record<number,
 const SIZES=[3,4,5,6,8],SLOT_KEYS:Record<string,Slot>={b:'background',t:'text',p:'primary',a:'accent'};
 /** The palette as a query string, for links. */
 export function encodeRecipe({base,harmony,size,locks,placed={}}:Recipe){
-  const q=new URLSearchParams({base:base.slice(1),rule:harmony,size:String(size)}),kept=Object.entries(locks);
+  const q=new URLSearchParams({v:'2',base:base.slice(1),rule:harmony,size:String(size)}),kept=Object.entries(locks);
   if(kept.length)q.set('lock',kept.map(([i,hex])=>`${i}-${hex.slice(1)}`).join('.'));
   const site=Object.entries(SLOT_KEYS).flatMap(([key,slot])=>placed[slot]===undefined?[]:[key+placed[slot]]);
   if(site.length)q.set('site',site.join('.'));
@@ -195,7 +195,16 @@ export function decodeRecipe(query:string):Recipe|null {
   const size=Number(q.get('size')),locks:Record<number,string>={},placed:Placed={};
   for(const part of (q.get('lock')??'').split('.')){const m=/^([0-7])-([\da-f]{6})$/i.exec(part);if(m)locks[Number(m[1])]=`#${m[2].toUpperCase()}`}
   for(const part of (q.get('site')??'').split('.')){const m=/^([btpa])([0-7])$/.exec(part);if(m)placed[SLOT_KEYS[m[1]]]=Number(m[2])}
-  return {base,harmony:HARMONIES.find(h=>h.id===q.get('rule'))?.id??'chromatic38',size:SIZES.includes(size)?size:5,locks,...(Object.keys(placed).length?{placed}:{})};
+  const recipe:Recipe={base,harmony:HARMONIES.find(h=>h.id===q.get('rule'))?.id??'chromatic38',size:SIZES.includes(size)?size:5,locks},site=Object.keys(placed).length?{placed}:{};
+  const old=q.get('v')?null:firstVersion(recipe);
+  return {...(old?recipeFor(old.map((hex,i)=>locks[i]??hex),recipe.harmony):recipe),...site};
+}
+/** Links without a version come from when two rules did not start with the base. They keep the colours they were shared with. */
+function firstVersion({base,harmony,size}:Recipe){
+  const {h,s,l}=hexToHsl(base);
+  if(harmony==='analogous')return [-60,-30,0,30,60].slice(0,size).map(turn=>hslToHex(h+turn,s,l));
+  if(harmony==='monochromatic')return Array.from({length:size},(_,i)=>hslToHex(h,Math.max(.12,s*(.45+i*.11)),.94-i*(.82/(size-1))));
+  return null;
 }
 /** The rule whose hues sit nearest to these colours. */
 export function closestHarmony(colors:readonly string[]):Harmony {
@@ -210,6 +219,22 @@ export function recipeFor(colors:readonly string[],harmony?:Harmony):Recipe {
   const size=[...SIZES].reverse().find(n=>n<=colors.length)??3,rule=harmony&&(harmony!=='chromatic38'||colors.length===4)?harmony:closestHarmony(colors),locks:Record<number,string>={};
   const made=generatePalette(colors[0],rule,size);colors.slice(0,size).forEach((hex,i)=>{if(made[i]?.hex!==hex)locks[i]=hex});
   return {base:colors[0],harmony:rule,size,locks};
+}
+
+/** Colours two palettes have in common, as pairs of positions. Near enough counts: most people could not tell them apart. */
+export function sharedColours(a:readonly string[],b:readonly string[]){
+  const pairs=a.flatMap((x,i)=>b.map((y,j)=>({i,j,gap:oklabDistance(x,y)}))).filter(p=>p.gap<.05).sort((p,q)=>p.gap-q.gap),out:[number,number][]=[];
+  for(const {i,j} of pairs)if(!out.some(([x,y])=>x===i||y===j))out.push([i,j]);
+  return out;
+}
+/** One palette from two: starts with the first one's base, then keeps adding whichever colour is least like those already in. */
+export function mergePalettes(a:readonly string[],b:readonly string[],size=5){
+  const shared=sharedColours(a,b),rest=[...a.slice(1),...b.filter((_,j)=>!shared.some(([,y])=>y===j))],out=[a[0]];
+  while(out.length<size&&rest.length){
+    const gap=(hex:string)=>Math.min(...out.map(o=>oklabDistance(o,hex))),next=rest.reduce((x,y)=>gap(y)>gap(x)?y:x);
+    rest.splice(rest.indexOf(next),1);if(gap(next)>.02)out.push(next);
+  }
+  return out;
 }
 
 const WORDS:[number,string,string[]][]=[[12,'pink',['Peony','Lipstick']],[35,'red',['Ember','Brick']],[75,'orange',['Clay','Marigold']],[115,'yellow',['Brass','Citrus']],[175,'green',['Moss','Bottle']],[215,'teal',['Lagoon','Verdigris']],[280,'blue',['Harbour','Ink']],[325,'purple',['Plum','Iris']],[361,'pink',['Peony','Lipstick']]];
@@ -328,13 +353,13 @@ export function extractColours(data:ArrayLike<number>,width:number,count:number)
     .filter((p,i,all)=>all.findIndex(q=>q.hex===p.hex)===i).sort((x,y)=>y.share*(.03+lch(y.hex).c)-x.share*(.03+lch(x.hex).c)); // the colour that carries the picture first
 }
 
-export type ExportFormat='css'|'themes'|'tailwind'|'shadcn'|'figma'|'json';
+export type ExportFormat='css'|'themes'|'scss'|'tailwind'|'shadcn'|'figma'|'swift'|'android'|'json';
 export const EXPORTS:readonly{value:ExportFormat;label:string;file:string}[]=[
-  {value:'css',label:'CSS variables',file:'palette.css'},{value:'themes',label:'CSS, light and dark',file:'themes.css'},{value:'tailwind',label:'Tailwind v4',file:'tailwind-theme.css'},
-  {value:'shadcn',label:'shadcn/ui',file:'shadcn-theme.css'},{value:'figma',label:'Design tokens (Figma)',file:'tokens.json'},{value:'json',label:'JSON',file:'palette.json'},
+  {value:'css',label:'CSS variables',file:'palette.css'},{value:'themes',label:'CSS, light and dark',file:'themes.css'},{value:'scss',label:'SCSS variables',file:'_palette.scss'},{value:'tailwind',label:'Tailwind v4',file:'tailwind-theme.css'},
+  {value:'shadcn',label:'shadcn/ui',file:'shadcn-theme.css'},{value:'figma',label:'Design tokens (Figma)',file:'tokens.json'},{value:'swift',label:'SwiftUI',file:'Palette.swift'},{value:'android',label:'Android XML',file:'colors.xml'},{value:'json',label:'JSON',file:'palette.json'},
 ];
 export function exportPalette(format:ExportFormat,colors:readonly Swatch[],recipe:Recipe):string {
-  const seen:Record<string,number>={},named=colors.map(c=>{const key=c.role.toLowerCase().replace(/[^a-z0-9]+/g,'-');seen[key]=(seen[key]??0)+1;return [seen[key]>1?`${key}-${seen[key]}`:key,c.hex] as const});
+  const seen:Record<string,number>={},named=colors.map(c=>{const key=c.role.toLowerCase().replace('+','plus ').replace('−','minus ').replace(/[^a-z0-9]+/g,'-');seen[key]=(seen[key]??0)+1;return [seen[key]>1?`${key}-${seen[key]}`:key,c.hex] as const});
   const block=(selector:string,rows:readonly(readonly [string,string])[])=>`${selector} {\n${rows.map(([k,v])=>`  --${k}: ${v};`).join('\n')}\n}\n`;
   const [light,dark]=(['light','dark'] as const).map(mode=>interfaceTone(colors,mode));
   switch(format){
@@ -348,6 +373,9 @@ export function exportPalette(format:ExportFormat,colors:readonly Swatch[],recip
       const accent=colors[1]?.hex??colors[0].hex,rows=(t:Tone)=>[['background',t.bg],['foreground',t.fg],['card',t.surface],['card-foreground',t.fg],['popover',t.surface],['popover-foreground',t.fg],['primary',t.primary],['primary-foreground',t.onPrimary],['secondary',t.surfaceStrong],['secondary-foreground',t.fg],['muted',t.surfaceStrong],['muted-foreground',t.fg],['accent',accent],['accent-foreground',inkOn(accent)],['border',t.surfaceStrong],['input',t.surfaceStrong],['ring',t.primary]] as const;
       return `${block(':root',rows(light))}\n${block('.dark',rows(dark))}`;
     }
+    case 'scss':return `${named.map(([k,v])=>`$${k}: ${v};`).join('\n')}\n\n$palette: (\n${named.map(([k])=>`  "${k}": $${k},`).join('\n')}\n);\n`;
+    case 'swift':return `import SwiftUI\n\nextension Color {\n${named.map(([k,v])=>{const {r,g,b}=hexToRgb(v),part=(n:number)=>(n/255).toFixed(4);return `    static let palette${k.split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join('')} = Color(red: ${part(r)}, green: ${part(g)}, blue: ${part(b)}) // ${v}`}).join('\n')}\n}\n`;
+    case 'android':return `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n${named.map(([k,v])=>`    <color name="palette_${k.replace(/-/g,'_')}">${v}</color>`).join('\n')}\n</resources>\n`;
     case 'figma':return JSON.stringify({color:Object.fromEntries(named.map(([k,v])=>[k,{$type:'color',$value:v}]))},null,2);
     case 'json':return JSON.stringify({...recipe,colors},null,2);
   }

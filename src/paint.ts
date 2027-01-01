@@ -1,55 +1,74 @@
 /** Paint that sticks to the page. Each surface has its own canvas, so paint scrolls, scales and fades with what it is on. */
-const layers=new Set<HTMLCanvasElement>();
+const layers=new Map<HTMLCanvasElement,(make?:boolean)=>void>();
 type Drip={ctx:CanvasRenderingContext2D;x:number;y:number;left:number;width:number;hex:string};
 let drips:Drip[]=[],last:{x:number;y:number}|null=null,dwell=0;
 
+/** `data-under` layers lie behind the words. They are as big as the page, so they are only given pixels once painted on. */
 export function addLayer(canvas:HTMLCanvasElement){
-  layers.add(canvas);
-  const fit=()=>{
+  const fit=(make=canvas.dataset.under===undefined||canvas.dataset.painted!==undefined)=>{
+    if(!make)return;
     const width=canvas.offsetWidth,scale=Math.min(1,8000/canvas.offsetHeight),height=Math.round(canvas.offsetHeight*scale); // browsers refuse very tall canvases
     if(!width||!height||(canvas.width===width&&canvas.height===height))return;
     const old=canvas.dataset.painted===undefined?null:document.createElement('canvas');
     if(old){old.width=canvas.width;old.height=canvas.height;old.getContext('2d')!.drawImage(canvas,0,0)}
     canvas.width=width;canvas.height=height;if(old)canvas.getContext('2d')!.drawImage(old,0,0);
   };
-  const sizes=new ResizeObserver(fit);sizes.observe(canvas);
-  return()=>{sizes.disconnect();layers.delete(canvas);undos=undos.filter(u=>u.layer!==canvas);drips=drips.filter(d=>d.ctx.canvas!==canvas)};
+  layers.set(canvas,fit);
+  const sizes=new ResizeObserver(()=>fit());sizes.observe(canvas);
+  return()=>{sizes.disconnect();layers.delete(canvas);undos=undos.filter(u=>u.layer!==canvas);redos=redos.filter(u=>u.layer!==canvas);drips=drips.filter(d=>d.ctx.canvas!==canvas)};
 }
 type Undo={layer:HTMLCanvasElement;copy:HTMLCanvasElement;painted:boolean;stroke:number};
-let undos:Undo[]=[],stroke=0;
+let undos:Undo[]=[],redos:Undo[]=[],stroke=0;
 export const beginStroke=()=>{stroke++};
+function snapshot(layer:HTMLCanvasElement,at:number):Undo{
+  const copy=document.createElement('canvas');copy.width=layer.width;copy.height=layer.height;copy.getContext('2d')!.drawImage(layer,0,0);
+  return {layer,copy,painted:layer.dataset.painted!==undefined,stroke:at};
+}
 function remember(layer:HTMLCanvasElement){
   if(undos.some(u=>u.stroke===stroke&&u.layer===layer))return;
-  const copy=document.createElement('canvas');copy.width=layer.width;copy.height=layer.height;copy.getContext('2d')!.drawImage(layer,0,0);
-  undos=[...undos,{layer,copy,painted:layer.dataset.painted!==undefined,stroke}].slice(-6); // each copy is as big as the page
+  undos=[...undos,snapshot(layer,stroke)].slice(-6);redos=[]; // each copy is as big as the page
+}
+/** Puts the newest stroke in `list` back as it was, and returns what it replaced so that the step can be reversed. */
+function restore(list:Undo[]){
+  const at=list.at(-1)!.stroke;
+  return list.filter(u=>u.stroke===at).map(u=>{
+    const now=snapshot(u.layer,at),c=u.layer.getContext('2d')!;c.clearRect(0,0,u.layer.width,u.layer.height);c.drawImage(u.copy,0,0);drips=drips.filter(d=>d.ctx.canvas!==u.layer);
+    if(u.painted)u.layer.dataset.painted='';else delete u.layer.dataset.painted;
+    return now;
+  });
 }
 /** Takes back the last stroke, or the last wipe. Returns whether there was one. */
 export function undoStroke(){
-  const last=undos.at(-1)?.stroke;if(last===undefined)return false;
-  for(const u of undos.filter(u=>u.stroke===last)){
-    const c=u.layer.getContext('2d')!;c.clearRect(0,0,u.layer.width,u.layer.height);c.drawImage(u.copy,0,0);drips=drips.filter(d=>d.ctx.canvas!==u.layer);
-    if(!u.painted)delete u.layer.dataset.painted;
-  }
-  undos=undos.filter(u=>u.stroke!==last);return true;
+  if(!undos.length)return false;
+  const at=undos.at(-1)!.stroke;redos=[...redos,...restore(undos)];undos=undos.filter(u=>u.stroke!==at);return true;
 }
-export function wipe(){beginStroke();for(const c of layers)if(c.dataset.painted!==undefined)remember(c);drips=drips.filter(d=>!layers.has(d.ctx.canvas));for(const c of layers){c.getContext('2d')!.clearRect(0,0,c.width,c.height);delete c.dataset.painted}}
+/** Puts back what was last undone, until something new is sprayed. */
+export function redoStroke(){
+  if(!redos.length)return false;
+  const at=redos.at(-1)!.stroke;undos=[...undos,...restore(redos)];redos=redos.filter(u=>u.stroke!==at);return true;
+}
+export function wipe(){beginStroke();const painted=[...layers.keys()].filter(c=>c.dataset.painted!==undefined);painted.forEach(remember);drips=drips.filter(d=>!layers.has(d.ctx.canvas as HTMLCanvasElement));for(const c of painted){c.getContext('2d')!.clearRect(0,0,c.width,c.height);delete c.dataset.painted}}
 export const lift=()=>{last=null;dwell=0};
 
 const around=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5; // denser towards the middle
 
 /** Sprays at a point in the window, filling in from the previous point of the stroke. */
-export function spray(x:number,y:number,hex:string,seconds:number,size=1){
+/** How paint leaves the can: `splatter` throws drops without mist, `blend` mixes with paint already there, `under` goes behind the words. */
+export type Nozzle={size:number;splatter?:boolean;blend?:boolean;under?:boolean};
+export function spray(x:number,y:number,hex:string,seconds:number,{size,splatter,blend,under}:Nozzle){
   // The layer added last is on top: the page slides over the hero.
-  const layer=[...layers].reverse().find(c=>{const r=c.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom});
+  const layer=[...layers.keys()].reverse().find(c=>{if((c.dataset.under!==undefined)!==!!under)return false;const r=c.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom});
+  if(layer)layers.get(layer)!(true);
   if(!layer?.width){last=null;return}
   const r=layer.getBoundingClientRect(),ctx=layer.getContext('2d')!,px=(x-r.left)/r.width*layer.width,py=(y-r.top)/r.height*layer.height;
   remember(layer);layer.dataset.painted='';
   const still=last!==null&&Math.hypot(px-last.x,py-last.y)<3;dwell=still?dwell+seconds:0;
   const from=last??{x:px,y:py},far=Math.hypot(px-from.x,py-from.y),steps=Math.min(60,Math.max(1,Math.ceil(far/7/size)));
-  ctx.fillStyle=hex;
+  ctx.fillStyle=hex;if(blend)ctx.globalCompositeOperation='multiply';
   for(let i=1;i<=steps;i++){
     const cx=from.x+(px-from.x)*i/steps,cy=from.y+(py-from.y)*i/steps;
     // Held still, only droplets keep landing: stacking the soft stamp would turn it into a hard disc.
+    if(splatter){for(let n=0;n<3;n++){ctx.globalAlpha=.9;ctx.beginPath();ctx.arc(cx+around()*95,cy+around()*95,1+Math.random()**5*13,0,7);ctx.fill()}ctx.globalAlpha=1;continue}
     if(dwell<.2){
       const sx=cx+around()*4*size,sy=cy+around()*4*size,reach=30*size,soft=ctx.createRadialGradient(sx,sy,0,sx,sy,reach);soft.addColorStop(0,hex+'3d');soft.addColorStop(.55,hex+'1f');soft.addColorStop(1,hex+'00');
       ctx.fillStyle=soft;ctx.fillRect(sx-reach,sy-reach,reach*2,reach*2);ctx.fillStyle=hex;
@@ -57,6 +76,7 @@ export function spray(x:number,y:number,hex:string,seconds:number,size=1){
     for(let n=0;n<14;n++){ctx.globalAlpha=.25+Math.random()*.6;ctx.beginPath();ctx.arc(cx+around()*52*size,cy+around()*52*size,.3+Math.random()**3*1.7*Math.sqrt(size),0,7);ctx.fill()}
     ctx.globalAlpha=1;
   }
+  ctx.globalCompositeOperation='source-over';
   // Paint held in one place builds up and runs.
   if(dwell>.6){dwell=.3;drips.push({ctx,x:px+around()*20*size,y:py+6,left:40+Math.random()*130,width:1.6+Math.random()*2.4,hex})}
   last={x:px,y:py};

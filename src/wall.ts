@@ -15,6 +15,7 @@ export async function saveWall(){
     c.globalAlpha=1;
   }
   const paste=(query:string)=>{for(const el of document.querySelectorAll<HTMLCanvasElement>(query)){const r=el.getBoundingClientRect();if(el.width&&r.width&&shown(el)&&r.bottom>0&&r.top<h)c.drawImage(el,r.left,r.top,r.width,r.height)}};
+  paste('.paint-layer[data-under][data-painted]');
   if(!hero||scrollY<innerHeight*.35)paste('.sprayed canvas');
   c.textBaseline='alphabetic';
   for(const el of document.querySelectorAll('main :is(h1,h2,h3,dt),.swatch-details .mono')){
@@ -31,7 +32,7 @@ export async function saveWall(){
     }
   }
   paste('.stage'); // the cans stand in front of the headline
-  paste('.paint-layer');
+  paste('.paint-layer:not([data-under])');
   const blob=await new Promise<Blob|null>(done=>out.toBlob(done,'image/png'));if(!blob)throw new Error('No image');
   const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='chromatic-38-wall.png';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }

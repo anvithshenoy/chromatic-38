@@ -13,7 +13,7 @@ test('photo, wheel, locks, going back, and art work in a browser', { timeout: 60
   const root = server.resolvedUrls!.local[0], page = await browser.newPage({ viewport: { width: 1000, height: 800 }, reducedMotion: 'reduce' }), errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   const settled = (text: string) => page.waitForFunction(s => location.search.includes(s), text);
-  await page.goto(`${root}?base=C2410C&rule=analogous&size=5&lock=2-123456&site=b2.zz`);
+  await page.goto(`${root}?v=2&base=C2410C&rule=analogous&size=5&lock=2-123456&site=b2.zz`);
   const hexes = () => page.locator('.swatch-details .mono').allInnerTexts();
   assert.deepEqual([(await hexes())[0], (await hexes())[2]], ['#C2410C', '#123456']);
 

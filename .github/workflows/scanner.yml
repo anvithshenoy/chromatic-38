@@ -1,0 +1,27 @@
+# Builds the scan service's container and scans a page with it, so a broken image is found before it is deployed.
+name: Scanner container
+on:
+  push:
+    paths: [Dockerfile, .dockerignore, 'server/**', src/colorEngine.ts, package-lock.json, .github/workflows/scanner.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t scanner .
+      - name: Run it with Chromium's sandbox on
+        run: |
+          # This machine's own settings block the user namespaces the sandbox is made of. Cloud Run (gen2) allows them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker run -d --name scanner --security-opt seccomp=unconfined --security-opt apparmor=unconfined --memory 2g -p 8787:8787 scanner
+          sleep 3
+          scan() { curl -sS -m 60 -X POST -H 'content-type: application/json' -d "{\"url\":\"$1\"}" http://127.0.0.1:8787/api/scan; echo; }
+          scan https://example.com | tee out; grep -q '"colors"' out
+          scan http://169.254.169.254/ | tee out; grep -q 'Only public websites' out
+          docker stop -t 10 scanner && test "$(docker inspect -f '{{.State.ExitCode}}' scanner)" = 0
+      - if: failure()
+        run: docker logs scanner

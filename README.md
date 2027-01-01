@@ -20,10 +20,11 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - Spray paint: click a hero can, or the one docked in the corner of every page, and drag to paint. Paint sticks to the page and is lost on reload. Spraying the scanner preview recolours the colour you hit instead.
 - A hero shot like a film: the headline stands behind the cans, and scrolling moves the camera in on one can, which then comes apart to explain the tool. Reduced motion and short windows skip the camera move.
 - A builder for the sample site: drag cans onto its background, text, button and accent (or tap them), watch the contrast, and copy the result as 16 semantic CSS variables, from background to error.
-- The palette is kept in the address, so a link or a reload brings it back, with locked colours and the painted sample site. Links made before the base-first change still open, but Analogous and Monochromatic ones show the corrected order and colours.
-- Exports: CSS, CSS for light and dark, Tailwind v4, shadcn/ui, Figma design tokens and JSON.
+- The palette is kept in the address, so a link or a reload brings it back, with locked colours and the painted sample site. Older links, which have no `v=2`, keep the colours they were shared with.
+- Exports: CSS, CSS for light and dark, SCSS, Tailwind v4, shadcn/ui, Figma design tokens, SwiftUI, Android XML and JSON.
+- Compare two saved palettes, see the colours they share, and open a mix of both.
 - Recoloured previews can be compared with the original, and warn about text that became hard to read, with a colour that fixes it.
-- Spray tools: three nozzles, undo (Ctrl+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
+- Spray tools: four nozzles (one throws drops), mixing with paint already there, spraying behind the words, undo and redo (Ctrl+Z, Ctrl+Shift+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
 - Light and dark themes that take their colours from the current palette, with contrast kept to WCAG AA.
 - Graffiti mode (on by default, switch in the header and footer): a painted brick wall and hand-tagged headings. As you scroll, the can sprays set places: headings, swatches, the sample site's frame and the rule names. When the palette changes, it sprays the new colours over the old ones. With reduced motion they are already painted. The clean look has none of this.
 - Responsive layout and keyboard shortcut (`Space`) for a random base colour.
@@ -48,13 +49,9 @@ npm run scanner   # the scan API alone, on PORT (default 8787)
 
 ### Hosting the scanner
 
-Static hosting cannot scan: the scanner runs a real browser and keeps previews open between requests. Without it the site says scanning is not switched on. To add it:
+Static hosting cannot scan: the scanner runs a real browser and keeps previews open between requests. Without it the site says scanning is not switched on.
 
-1. Run the `Dockerfile` on a container host, as **one** instance with at least 2 GB of memory. Previews and rate limits live in memory, so several instances would lose them.
-2. Chromium's sandbox must stay on, and it needs unprivileged user namespaces. If the browser does not start, allow those on the host (for Docker, a seccomp profile that permits them) rather than turning the sandbox off.
-3. Put its address first in `vercel.json`, before the existing rewrite:
-   `{ "source": "/api/:path*", "destination": "https://YOUR-SCANNER/api/:path*" }`
-4. Set `TRUSTED_PROXIES` to the number of proxies that add to `X-Forwarded-For` (2 for Vercel plus one load balancer), so rate limits count visitors rather than the proxy. A visitor who finds the container's own address can then forge theirs, so restrict who can reach it, for example with the host's firewall.
+[HOSTING.md](HOSTING.md) has step-by-step instructions for Google Cloud Run, its costs and limits, and what another host needs. `.github/workflows/scanner.yml` builds the container on GitHub and scans a page with it whenever the scanner changes.
 
 ## Tests
 
@@ -70,7 +67,7 @@ npm test   # needs Node 22.18+, which runs TypeScript directly
 
 In a preview, colours are grouped into families of shades. Changing one repaints the page, and **Copy CSS variables** gives the site's own `:root` variables with their new values, plus named tokens for changed colours that no variable covers. Images, iframes and shadow DOM are not repainted, and variables stored as bare channels (`210 40% 98%`) are exported as tokens instead of by name.
 
-Limits per scan: 30 seconds, 30 MB, 400 requests, 5 navigations. Per service: 2 scans at once and 10 a minute per client address.
+Limits per scan: 30 seconds, 30 MB, 400 requests, 5 navigations. Per service: 2 scans at once, 10 a minute per client address and `SCANS_PER_DAY` (1000) in total.
 
 Known limitations:
 
@@ -97,6 +94,7 @@ src/
   Photo.tsx        Photo to palette
   Check.tsx        Contrast matrix and colour vision
   Art.tsx, art.ts  Artwork and gradients
+  Compare.tsx      Two saved palettes side by side
   wall.ts          Saves the wall as an image
   sound.ts         Hiss and rattle
   paint.ts         Paint strokes, drips and the places the can sprays by itself

@@ -1,16 +1,16 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
-import { Eraser, ImageDown, SprayCan as CanIcon, Undo2, Volume2, VolumeX, X } from 'lucide-react';
+import { Blend, Eraser, ImageDown, Redo2, SendToBack, SprayCan as CanIcon, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import type { Draw } from './CanModel';
-import { addLayer, addSpot, beginStroke, lift, runDrips, spray, spraySpots, undoStroke, wipe } from './paint';
+import { addLayer, addSpot, beginStroke, lift, runDrips, redoStroke, spray, spraySpots, undoStroke, wipe, type Nozzle } from './paint';
 import Guard from './Guard';
 import { hiss, rattle } from './sound';
 import { saveWall } from './wall';
 import { inkOn, type Swatch } from './colorEngine';
 
 const CanModel=lazy(()=>import('./CanModel'));
-const NOZZLES=[{size:.5,label:'Fine'},{size:1,label:'Medium'},{size:2,label:'Wide'}];
+const NOZZLES=[{size:.5,label:'Fine'},{size:1,label:'Medium'},{size:2,label:'Wide'},{size:1,label:'Splatter',splatter:true}];
 const TARGET={x:40,y:84},CENTRE={x:138,y:205}; // where the pointer and the dock hold the 320px can canvas
 export type Tool={x:number;y:number;down:boolean};
 /** Sent to an element marked `data-sprayable`, which takes the colour itself instead of being painted over. */
@@ -18,14 +18,14 @@ export type SprayEvent=CustomEvent<{hex:string;x:number;y:number}>;
 
 /** A paintable surface: fills its positioned parent. */
 export function PaintLayer(){
-  const canvas=useRef<HTMLCanvasElement>(null);
-  useEffect(()=>addLayer(canvas.current!),[]);
-  return <canvas className="paint-layer" ref={canvas} aria-hidden="true"/>;
+  const over=useRef<HTMLCanvasElement>(null),under=useRef<HTMLCanvasElement>(null);
+  useEffect(()=>{const gone=[under,over].map(c=>addLayer(c.current!));return()=>gone.forEach(f=>f())},[]);
+  return <><canvas className="paint-layer" data-under="" ref={under} aria-hidden="true"/><canvas className="paint-layer" ref={over} aria-hidden="true"/></>;
 }
 
-/** Whether the site is in graffiti mode. */
 /** How far the home indicator pushes the docked can up. */
 const dockLift=()=>{const dock=document.querySelector('.spray-dock');return dock?Math.max(0,parseFloat(getComputedStyle(dock).bottom)-16):0};
+/** Whether the site is in graffiti mode. */
 export const Graffiti=createContext(false);
 /** A place the can sprays as it scrolls into view, behind its parent's content. The parent must be positioned and isolated. */
 export function Sprayed({colour,index,frame=false}:{colour:string;index:number;frame?:boolean}){
@@ -44,7 +44,7 @@ export function Tag({children,colour,index}:{children:string;colour:string;index
 export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[];held:number|null;onHold:(index:number|null)=>void;hidden:boolean;tool:RefObject<Tool>}){
   const still=!!useReducedMotion(),[scrolled,setScrolled]=useState<number|null>(null),index=(held??scrolled??0)%palette.length,swatch=palette[index];
   const graffiti=useContext(Graffiti),[early,setEarly]=useState(false); // over the hero the can loads just after the hero has
-  const carrier=useRef<HTMLDivElement>(null),draw=useRef<Draw|null>(null),[nozzle,setNozzle]=useState(1),[sound,setSound]=useState(false);
+  const carrier=useRef<HTMLDivElement>(null),draw=useRef<Draw|null>(null),[tip,setTip]=useState(1),[blend,setBlend]=useState(false),[under,setUnder]=useState(false),nozzle:Nozzle={...NOZZLES[tip],blend,under},[sound,setSound]=useState(false);
   const now=useRef({held:false,hex:swatch.hex,still,nozzle,sound});now.current={held:held!==null,hex:swatch.hex,still,nozzle,sound};
   const state=useRef({spot:{x:0,y:0},born:0,loud:false,frame:0,last:0,x:-1,y:0,grip:0,lean:0,working:0});
 
@@ -81,7 +81,7 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     if(held===null)return;
     if(now.current.sound)rattle();
     if(matchMedia('(pointer:coarse)').matches)toast('Drag to spray. Use two fingers to scroll.',{id:'two-fingers'});
-    const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onHold(null);else if(e.key.toLowerCase()==='z'&&(e.ctrlKey||e.metaKey)){e.preventDefault();undoStroke()}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape')onHold(null);else if(e.key.toLowerCase()==='z'&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(e.shiftKey)redoStroke();else undoStroke()}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);
   },[held===null]);
   useEffect(wake,[wake,hidden,swatch.hex]);
 
@@ -110,8 +110,11 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     </div>
     <AnimatePresence>{held!==null&&<motion.div className="spray-bar" role="toolbar" aria-label="Spray paint" initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2}}>
       {palette.map((s,i)=><button key={i} className="spray-swatch" aria-pressed={i===index} aria-label={`Spray ${s.role} ${s.hex}`} title={`${s.role} ${s.hex}`} style={{background:s.hex,color:inkOn(s.hex)}} onClick={()=>onHold(i)}/>)}
-      <span className="nozzles" role="group" aria-label="Nozzle">{NOZZLES.map(n=><button key={n.size} className="icon-button" aria-pressed={n.size===nozzle} aria-label={`${n.label} nozzle`} title={`${n.label} nozzle`} onClick={()=>setNozzle(n.size)}><i style={{width:7+n.size*6,height:7+n.size*6}}/></button>)}</span>
+      <span className="nozzles" role="group" aria-label="Nozzle">{NOZZLES.map((n,i)=><button key={n.label} className="icon-button" aria-pressed={i===tip} aria-label={`${n.label} nozzle`} title={`${n.label} nozzle`} onClick={()=>setTip(i)}>{n.splatter?<i className="splat"/>:<i style={{width:7+n.size*6,height:7+n.size*6}}/>}</button>)}</span>
+      <button className="icon-button" aria-pressed={blend} aria-label="Mix colours" title="Mix with the paint already there" onClick={()=>setBlend(!blend)}><Blend size={17}/></button>
+      <button className="icon-button" aria-pressed={under} aria-label="Behind the words" title="Spray behind the words" onClick={()=>setUnder(!under)}><SendToBack size={17}/></button>
       <button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" onClick={()=>{if(!undoStroke())toast('Nothing to undo')}}><Undo2 size={17}/></button>
+      <button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" onClick={()=>{if(!redoStroke())toast('Nothing to redo')}}><Redo2 size={17}/></button>
       <button className="icon-button" aria-label="Wipe" title="Wipe your paint" onClick={()=>{wipe();wake()}}><Eraser size={17}/></button>
       <button className="icon-button" aria-label="Save as image" title="Save the wall as an image" onClick={()=>saveWall().then(()=>toast.success('Wall saved as an image'),()=>toast.error('The image could not be saved'))}><ImageDown size={17}/></button>
       <button className="icon-button" aria-pressed={sound} aria-label="Sound" title="Sound" onClick={()=>{if(!sound)rattle();setSound(!sound);wake()}}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>

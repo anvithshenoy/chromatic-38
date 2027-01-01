@@ -12,6 +12,7 @@ import { ColourPicker, Select } from './Controls';
 import CheckSection from './Check';
 import Guard from './Guard';
 import Photo from './Photo';
+import Compare from './Compare';
 import Wheel, { Dna, Personality } from './Wheel';
 import { shotLength } from './shot';
 import './style.css';
@@ -49,6 +50,7 @@ export default function App(){
   const [first]=useState(readRecipe),[base,setBase]=useState(first.base); const [hexInput,setHexInput]=useState(first.base);
   const [harmony,setHarmony]=useState<Harmony>(first.harmony); const [size,setSize]=useState(first.size);
   const [locks,setLocks]=useState<Record<number,string>>(first.locks); const [saved,setSaved]=useState<Saved[]>(readSaved);
+  const [compared,setCompared]=useState<string[]>([]),pair=compared.flatMap(id=>saved.filter(p=>p.id===id));
   const [placed,setPlaced]=useState<Placed>(first.placed??{}),[copied,setCopied]=useState('');
   const [scanUrl,setScanUrl]=useState(''); const [scanBusy,setScanBusy]=useState(false); const [scanError,setScanError]=useState(''); const [scanResult,setScanResult]=useState<ScanResult|null>(null);
   const [previewUrl,setPreviewUrl]=useState('');
@@ -159,7 +161,7 @@ export default function App(){
       <Route path="/library" element={
       <div className="wrap panel">
         <div className="panel-heading"><div><h1>{tag('Saved palettes',1)}</h1><p>Your palettes are stored locally in this browser.</p></div><span className="mono">{saved.length} / 60</span></div>
-        {saved.length===0?<div className="empty-state"><h2>No saved palettes yet</h2><p>Save a generated palette or website scan to build your collection.</p><button className="button primary" onClick={openStudio}>Build a palette</button></div>:<div className="library-grid">{saved.map(item=><article className="card library-card" key={item.id}><div className="library-swatches">{item.colors.map((c,i)=><motion.button key={i} layoutId={`saved-${item.id}-${i}`} transition={spring} style={{backgroundColor:c.hex,borderRadius:0,outlineColor:inkOn(c.hex)}} aria-label={`Copy ${c.role} ${c.hex}`} title={`${c.role} ${c.hex}`} onClick={()=>copy(c.hex)}/>)}</div><div className="library-meta"><Dna colors={item.colors.map(c=>c.hex)} size={44}/><div><h3>{item.name}</h3><span className="mono">{HARMONIES.find(h=>h.id===item.harmony)?.name||'Website extraction'} · {new Date(item.createdAt).toLocaleDateString()}</span></div><button className="icon-button" aria-label={`Delete ${item.name}`} title="Delete palette" onClick={()=>setSaved(p=>p.filter(x=>x.id!==item.id))}><Trash2 size={15}/></button></div><button className="underline-link strong" onClick={()=>{const colors=item.colors.map(c=>c.hex);loadRecipe(recipeFor(colors,item.name.startsWith('Website scan')?undefined:item.harmony));setCarried(item.colors.map((_,i)=>`saved-${item.id}-${i}`));openStudio()}}>Open in generator</button></article>)}</div>}
+        {saved.length===0?<div className="empty-state"><h2>No saved palettes yet</h2><p>Save a generated palette or website scan to build your collection.</p><button className="button primary" onClick={openStudio}>Build a palette</button></div>:<>{pair.length===2&&<Compare a={{name:pair[0].name,colors:pair[0].colors.map(c=>c.hex)}} b={{name:pair[1].name,colors:pair[1].colors.map(c=>c.hex)}} onOpen={colors=>{loadRecipe(recipeFor(colors));setCarried([]);openStudio()}} onClose={()=>setCompared([])}/>}{pair.length===1&&<p className="compare-hint" role="status">Choose a second palette to compare with {pair[0].name}.</p>}<div className="library-grid">{saved.map(item=><article className="card library-card" key={item.id}><div className="library-swatches">{item.colors.map((c,i)=><motion.button key={i} layoutId={`saved-${item.id}-${i}`} transition={spring} style={{backgroundColor:c.hex,borderRadius:0,outlineColor:inkOn(c.hex)}} aria-label={`Copy ${c.role} ${c.hex}`} title={`${c.role} ${c.hex}`} onClick={()=>copy(c.hex)}/>)}</div><div className="library-meta"><Dna colors={item.colors.map(c=>c.hex)} size={44}/><div><h3>{item.name}</h3><span className="mono">{HARMONIES.find(h=>h.id===item.harmony)?.name||'Website extraction'} · {new Date(item.createdAt).toLocaleDateString()}</span></div><button className="icon-button" aria-label={`Delete ${item.name}`} title="Delete palette" onClick={()=>setSaved(p=>p.filter(x=>x.id!==item.id))}><Trash2 size={15}/></button></div><button className="underline-link strong" onClick={()=>{const colors=item.colors.map(c=>c.hex);loadRecipe(recipeFor(colors,item.name.startsWith('Website scan')?undefined:item.harmony));setCarried(item.colors.map((_,i)=>`saved-${item.id}-${i}`));openStudio()}}>Open in generator</button><button className="underline-link compare-pick" aria-pressed={compared.includes(item.id)} onClick={()=>setCompared(c=>c.includes(item.id)?c.filter(id=>id!==item.id):[...c.slice(-1),item.id])}>{compared.includes(item.id)?'Chosen':'Compare'}</button></article>)}</div></>}
       </div>}/>
       <Route path="*" element={<Navigate to="/" replace/>}/>
     </Routes>{location.pathname!=='/'&&<PaintLayer key={location.pathname}/>}</main>
@@ -168,6 +170,6 @@ export default function App(){
       <div className="footer-end mono"><span>Made for the love of colour.</span><div><button onClick={toggleLook}>{graffiti?'Clean look':'Graffiti'}</button><button onClick={toggleTheme}>{theme==='dark'?'Light':'Dark'}</button><button onClick={()=>window.scrollTo({top:0})}><ArrowUp size={12}/> Top</button></div></div>
     </div></footer>
     <Spray palette={palette} held={held} onHold={setHeld} hidden={overHero} tool={tool}/>
-    <Toaster offset={held===null?undefined:{bottom:96}} mobileOffset={held===null?undefined:{bottom:132}} theme={theme as 'light'|'dark'} position="bottom-center" toastOptions={{style:{fontFamily:'var(--body)',background:'var(--surface)',color:'var(--fg)',borderColor:'var(--line-strong)'}}}/>
+    <Toaster offset={held===null?undefined:{bottom:96}} mobileOffset={held===null?undefined:{bottom:184}} theme={theme as 'light'|'dark'} position="bottom-center" toastOptions={{style:{fontFamily:'var(--body)',background:'var(--surface)',color:'var(--fg)',borderColor:'var(--line-strong)'}}}/>
   </MotionConfig></Graffiti.Provider>
 }
