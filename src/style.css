@@ -443,6 +443,11 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 /* Tools */
 .tools .panel-heading a{color:var(--fg)}
 .tool-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:1rem}
+.tool-jump{position:sticky;top:4.75rem;z-index:6;margin-top:2rem;background:var(--surface)}
+.tool-jump a{flex:none;display:grid;place-items:center;min-height:2.5rem;padding:0 .9rem;border-radius:.5rem;font-size:.875rem;font-weight:500;text-decoration:none;color:var(--muted)}
+.tool-jump a:hover{color:var(--fg)}
+.tool-jump a[aria-current]{background:var(--primary);color:var(--on-primary)}
+.tool h2{scroll-margin-top:9.5rem}
 .segmented button>span:last-child{display:inline-flex;align-items:center;gap:.4rem}
 .tool{display:grid;grid-template-columns:minmax(0,22rem) minmax(0,1fr);gap:2rem clamp(2rem,5vw,5rem);margin-top:4rem;padding-top:4rem;border-top:1px solid var(--line)}
 .tool-side{display:grid;align-content:start;gap:1.5rem}
@@ -477,6 +482,16 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .parts-stage dl{display:grid;gap:1.1rem}
 .parts-stage dl>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}
 .parts-stage dt{font-size:.875rem}
+.inks{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+.inks .field-label{margin:0 .4rem 0 0}
+.pattern-stage{display:grid;align-content:end;gap:.5rem;min-height:24rem;padding:clamp(1.25rem,4vw,3rem);border-radius:inherit}
+.pattern-stage h3,.shape-stage h3{font-size:clamp(1.5rem,3vw,2.25rem)}
+.pattern-stage p,.shape-stage p{max-width:26rem}
+.shape-stage{display:grid;place-items:center;min-height:24rem;padding:2rem;overflow:hidden}
+.shape-stage .ui-shape{width:min(19rem,100%)}
+.shape-stage[data-wavy]{place-items:end stretch;grid-template-rows:1fr auto;padding:0}
+.shape-stage[data-wavy]>div:first-child{display:grid;gap:.5rem;align-self:center;padding:2rem clamp(1.25rem,4vw,3rem)}
+.shape-stage[data-wavy] .ui-shape{width:100%}
 .tool-take{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:.5rem 1.25rem}
 .tool-take summary{width:fit-content;min-height:2.75rem;padding:.65rem 0;font-size:.875rem;cursor:pointer}
 .tool-take pre{max-height:22rem;margin:0;padding:1rem;overflow:auto;border:1px solid var(--line);border-radius:.6rem;background:var(--surface);font:.75rem/1.6 var(--mono)}
@@ -537,7 +552,7 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .footer .wrap{padding-block:3rem 2rem}
 .footer-main{display:flex;justify-content:space-between;align-items:flex-end;gap:2rem;padding-bottom:1.5rem}
 .footer-name{font-size:1.5rem;font-weight:600;letter-spacing:-.03em}
-.footer-main ul{display:flex;gap:1.75rem}
+.footer-main ul{display:flex;flex-wrap:wrap;gap:.25rem 1.75rem}
 .footer-end{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem;padding-top:1.5rem;color:inherit}
 .footer-end div{display:flex;gap:.5rem}
 .footer-end button{display:flex;align-items:center;gap:.3rem;min-height:2rem;padding:0 .9rem;border:1px solid var(--line-strong);border-radius:.5rem}
@@ -557,6 +572,8 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 }
 @media(max-width:700px){
   .tool{margin-top:2.75rem;padding-top:2.75rem}
+  .tool-jump{margin-inline:auto}
+  .tool-jump a{padding:0 .42rem}
   .shadow-stage{min-height:17rem;padding:3rem 1.25rem;gap:.9rem}
   .shadow-stage>div span{display:none}
   .parts-stage{grid-template-columns:minmax(0,1fr)}

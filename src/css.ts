@@ -1,3 +1,4 @@
+import { dice } from './art.ts';
 import { contrastRatio, hexToRgb, interfaceTone, mix, readable, type Swatch } from './colorEngine.ts';
 
 export type Mode='light'|'dark';
@@ -20,16 +21,29 @@ export const HOVERS:Option<'shade'|'lift'|'none'>=[
   ['shade','Change shade','A shade darker or lighter under the pointer.'],
   ['lift','Lift','It rises two pixels and the shadow grows with it.'],
   ['none','Nothing','Nothing moves. The keyboard ring still shows.']];
+export const PATTERNS:Option<'stripes'|'dots'|'grid'|'checks'>=[
+  ['stripes','Stripes','Lines at any angle. Thin and faint, they fill an empty panel without shouting.'],
+  ['dots','Dots','Every other row shifts half a step, like a polka dot shirt.'],
+  ['grid','Grid','Graph paper. Turn it a little and it becomes a trellis.'],
+  ['checks','Checks','A chessboard. It gets loud fast, so keep the strength low.']];
+export const SHAPES:Option<'blob'|'wave'|'layers'>=[
+  ['blob','Blob','A wobbly circle. Put it behind a photo, or give the photo this class to cut it to shape.'],
+  ['wave','Wave','A curved edge for the bottom of a section.'],
+  ['layers','Layered waves','Three waves. The ones behind are fainter, so it reads as depth.']];
 
 export type Tools={
   shadow:{style:typeof SHADOWS[number][0];depth:number;strength:number;angle:number};
   type:{style:typeof SCALES[number][0];size:number;ratio:number;room:number};
   parts:{style:typeof PARTS[number][0];corner:number;line:number;ring:number;hover:typeof HOVERS[number][0]};
+  pattern:{style:typeof PATTERNS[number][0];gap:number;thick:number;turn:number;strength:number;colour:number};
+  shape:{style:typeof SHAPES[number][0];bends:number;swing:number;tall:number;seed:number;colour:number};
   dark:'device'|'attribute';
 };
 export const PRESETS:Record<Tools['type']['style'],Omit<Tools['type'],'style'>>={compact:{size:15,ratio:1.15,room:.8},comfortable:{size:16,ratio:1.22,room:1},editorial:{size:18,ratio:1.33,room:1.3}};
-export const LIMITS={depth:[2,48],strength:[10,100],angle:[-180,180],size:[14,20],ratio:[1.1,1.4],room:[.7,1.5],corner:[0,28],line:[0,4],ring:[2,5]} as const;
-export const DEFAULTS:Tools={shadow:{style:'soft',depth:18,strength:55,angle:0},type:{style:'comfortable',...PRESETS.comfortable},parts:{style:'solid',corner:10,line:1,ring:3,hover:'shade'},dark:'device'};
+/** How thick each pattern starts: what suits a stripe would fill a grid in. */
+export const THICK:Record<Tools['pattern']['style'],number>={stripes:50,dots:35,grid:8,checks:50};
+export const LIMITS={depth:[2,48],strength:[10,100],angle:[-180,180],size:[14,20],ratio:[1.1,1.4],room:[.7,1.5],corner:[0,28],line:[0,4],ring:[2,5],gap:[8,80],thick:[5,70],turn:[0,180],bends:[3,9],swing:[10,100],tall:[40,240],seed:[0,1e6],colour:[0,7]} as const;
+export const DEFAULTS:Tools={shadow:{style:'soft',depth:18,strength:55,angle:0},type:{style:'comfortable',...PRESETS.comfortable},parts:{style:'solid',corner:10,line:1,ring:3,hover:'shade'},pattern:{style:'stripes',gap:24,thick:50,turn:45,strength:20,colour:0},shape:{style:'blob',bends:6,swing:50,tall:140,seed:7,colour:0},dark:'device'};
 
 /** Settings from storage. Anything missing, damaged or out of range goes back to its default. */
 export function readTools(text:string|null):Tools{
@@ -37,13 +51,28 @@ export function readTools(text:string|null):Tools{
   try{const v:unknown=JSON.parse(text??'');if(v&&typeof v==='object')raw=v as typeof raw}catch{/* nothing saved yet, or damaged */}
   const pick=<T extends string>(v:unknown,options:readonly (readonly [T,...unknown[]])[],or:T)=>options.find(([id])=>id===v)?.[0]??or;
   const num=(v:unknown,key:keyof typeof LIMITS,or:number)=>typeof v==='number'&&v>=LIMITS[key][0]&&v<=LIMITS[key][1]?v:or;
-  const {shadow:s,type:t,parts:p}=raw,d=DEFAULTS;
+  const whole=(v:unknown,key:keyof typeof LIMITS,or:number)=>Math.round(num(v,key,or));
+  const {shadow:s,type:t,parts:p,pattern:m,shape:f}=raw,d=DEFAULTS;
   return {
     shadow:{style:pick(s?.style,SHADOWS,d.shadow.style),depth:num(s?.depth,'depth',d.shadow.depth),strength:num(s?.strength,'strength',d.shadow.strength),angle:num(s?.angle,'angle',d.shadow.angle)},
     type:{style:pick(t?.style,SCALES,d.type.style),size:num(t?.size,'size',d.type.size),ratio:num(t?.ratio,'ratio',d.type.ratio),room:num(t?.room,'room',d.type.room)},
     parts:{style:pick(p?.style,PARTS,d.parts.style),corner:num(p?.corner,'corner',d.parts.corner),line:num(p?.line,'line',d.parts.line),ring:num(p?.ring,'ring',d.parts.ring),hover:pick(p?.hover,HOVERS,d.parts.hover)},
+    pattern:{style:pick(m?.style,PATTERNS,d.pattern.style),gap:num(m?.gap,'gap',d.pattern.gap),thick:num(m?.thick,'thick',d.pattern.thick),turn:num(m?.turn,'turn',d.pattern.turn),strength:num(m?.strength,'strength',d.pattern.strength),colour:whole(m?.colour,'colour',d.pattern.colour)},
+    shape:{style:pick(f?.style,SHAPES,d.shape.style),bends:whole(f?.bends,'bends',d.shape.bends),swing:num(f?.swing,'swing',d.shape.swing),tall:num(f?.tall,'tall',d.shape.tall),seed:whole(f?.seed,'seed',d.shape.seed),colour:whole(f?.colour,'colour',d.shape.colour)},
     dark:(raw.dark as unknown)==='attribute'?'attribute':'device',
   };
+}
+
+/** The order of settings in a link. Only ever add to the end, or links already shared will change. */
+const IN_LINK=['dark','shadow.style','shadow.depth','shadow.strength','shadow.angle','type.style','type.size','type.ratio','type.room','parts.style','parts.corner','parts.line','parts.ring','parts.hover',
+  'pattern.style','pattern.gap','pattern.thick','pattern.turn','pattern.strength','pattern.colour','shape.style','shape.bends','shape.swing','shape.tall','shape.seed','shape.colour'].map(k=>k.split('.'));
+export const encodeTools=(tools:Tools)=>IN_LINK.map(([group,key])=>{const at=(tools as Record<string,unknown>)[group];return String(key?(at as Record<string,unknown>)[key]:at)}).join('_');
+/** The settings in a link, or null if it has none. It can come from anyone, so it gets the same checks as storage. */
+export function decodeTools(query:string):Tools|null{
+  const text=new URLSearchParams(query).get('tools');if(!text)return null;
+  const raw:Record<string,unknown>={},parts=text.split('_');
+  IN_LINK.forEach(([group,key],i)=>{const v=parts[i];if(!v)return;const value=/^-?[\d.]+$/.test(v)?Number(v):v;if(key)raw[group]={...raw[group] as object,[key]:value};else raw[group]=value});
+  return readTools(JSON.stringify(raw));
 }
 
 const n=(v:number,places=2)=>Number(v.toFixed(places))+0; // + 0 turns -0 into 0
@@ -108,17 +137,70 @@ function partRules({style,line,ring,hover}:Tools['parts'],scope=''){
   ].filter(Boolean).join('\n\n');
 }
 
-const block=(selector:string,vars:Vars,indent='')=>`${indent}${selector} {\n${vars.map(([k,v])=>`${indent}  --${k}: ${v};`).join('\n')}\n${indent}}`;
-const modeVars=(tools:Tools,palette:readonly Swatch[],mode:Mode,colours:boolean):Vars=>[...(colours?Object.entries(partColours(palette,mode)).map(([k,v])=>[`color-${k}`,v] as const):[]),...shadowVars(tools.shadow,palette[0].hex,mode)];
+/** A palette colour by position. A smaller palette starts again from its first colour. */
+export const inkAt=(palette:readonly Swatch[],i:number)=>palette[i%palette.length].hex;
+/** The two colours of a pattern. The marks are blended into the page here, so the CSS needs no opacity. */
+export function patternColours({strength,colour}:Tools['pattern'],palette:readonly Swatch[],mode:Mode){
+  const back=interfaceTone(palette,mode).bg;return {pattern:back,'pattern-ink':mix(back,inkAt(palette,colour),strength/100)};
+}
+function patternRule({style,gap,thick,turn}:Tools['pattern'],scope=''){
+  const ink='var(--color-pattern-ink)',wide=Math.max(1,gap*thick/100),soft=turn%90?1:0; // slanted edges look jagged without a pixel of blur
+  const lines=(angle:number)=>`repeating-linear-gradient(${n(angle)}deg, ${ink} 0 ${px(wide)}, transparent ${px(wide+soft)} ${px(gap-soft)}, ${ink} ${px(gap)})`;
+  const dot=`radial-gradient(circle, ${ink} ${px(wide/2)}, transparent ${px(wide/2+1)})`,tile=`${px(gap)} ${px(gap)}`;
+  const layers={stripes:[lines(turn)],grid:[lines(turn),lines(turn+90)],dots:[`${dot} 0 0 / ${tile}`,`${dot} ${px(gap/2)} ${px(gap/2)} / ${tile}`],
+    checks:[`conic-gradient(${ink} 25%, transparent 0 50%, ${ink} 0 75%, transparent 0) 0 0 / ${px(gap*2)} ${px(gap*2)}`]}[style];
+  return `${scope}.ui-pattern {\n  background: ${layers.join(',\n    ')};\n  background-color: var(--color-pattern);\n}`;
+}
 
-export type Piece='shadow'|'type'|'parts'|'all';
+type Point=readonly [number,number];
+const at=(...p:number[])=>p.map(v=>n(v,1)).join(' ');
+/** A closed curve through points around a circle, stretched to fill a 200 by 200 box. */
+function blobPath({bends,swing,seed}:Tools['shape']){
+  const r=dice(seed),p=Array.from({length:bends},(_,i):Point=>{const turn=(i+(r()-.5)*.5*swing/100)/bends*Math.PI*2,far=1-swing/100*.55*r();return [Math.cos(turn)*far,Math.sin(turn)*far]});
+  const slice=Math.PI*2/bends,k=2/3*Math.tan(slice/4)/Math.sin(slice); // handles that make a true circle when the swing is 0
+  const curves=p.map((a,i)=>{const before=p[(i+bends-1)%bends],b=p[(i+1)%bends],after=p[(i+2)%bends];
+    return [a,[a[0]+(b[0]-before[0])*k,a[1]+(b[1]-before[1])*k],[b[0]-(after[0]-a[0])*k,b[1]-(after[1]-a[1])*k],b] as const});
+  const along=curves.flatMap(c=>Array.from({length:24},(_,i)=>{const t=i/24,u=1-t;return [0,1].map(x=>u*u*u*c[0][x]+3*u*u*t*c[1][x]+3*u*t*t*c[2][x]+t*t*t*c[3][x])}));
+  const fit=(x:0|1)=>{const all=along.map(q=>q[x]),low=Math.min(...all),high=Math.max(...all);return (v:number)=>1+(v-low)/(high-low)*198},fx=fit(0),fy=fit(1),place=(q:Point)=>at(fx(q[0]),fy(q[1]));
+  return `M${place(p[0])}${curves.map(c=>`C${c.slice(1).map(place).join(' ')}`).join('')}Z`;
+}
+/** Waves across a 1200 by 200 box, filled down to its bottom edge. The curve is flat at every bend, so it never leaves the box. */
+function wavePath({bends,swing}:Tools['shape'],r:()=>number,top:number,room:number){
+  const tall=room*swing/100,up=r()<.5?0:1,p=Array.from({length:bends+1},(_,i):Point=>[(i+(i&&i<bends?(r()-.5)*.5:0))/bends*1200,top+tall*((i+up)%2?.65+r()*.35:r()*.35)]);
+  return `M${at(...p[0])}${p.slice(1).map((b,i)=>{const a=p[i],half=(a[0]+b[0])/2;return `C${at(half,a[1],half,b[1],...b)}`}).join('')}L1200 200L0 200Z`;
+}
+/** The shape as an SVG file. It stretches to whatever box it is put in. */
+export function shapeSvg(shape:Tools['shape'],hex='#000'){
+  const r=dice(shape.seed),blob=shape.style==='blob';
+  const paths=blob?[[blobPath(shape),1] as const]:shape.style==='wave'?[[wavePath(shape,r,2,180),1] as const]:[.35,.6,1].map((fade,i)=>[wavePath(shape,r,2+i*40,100),fade] as const);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${blob?200:1200} 200" preserveAspectRatio="none" fill="${hex}">${paths.map(([d,fade])=>`<path d="${d}"${fade<1?` opacity="${fade}"`:''}/>`).join('')}</svg>`;
+}
+const shapeVars=(shape:Tools['shape'],palette:readonly Swatch[]):Vars=>[['color-shape',inkAt(palette,shape.colour)],['shape',`url("data:image/svg+xml,${shapeSvg(shape).replace(/"/g,"'").replace(/[<>#]/g,encodeURIComponent)}")`]];
+function shapeRule({style,tall}:Tools['shape'],scope=''){
+  const fit='var(--shape) center / 100% 100% no-repeat';
+  const size=style==='blob'?'aspect-ratio: 1':`height: clamp(${px(tall/2)}, ${n(tall/WIDE*100)}vw, ${px(tall)});\n  margin-bottom: -1px`; // browsers can leave a hairline under it
+  return `${scope}.ui-shape {\n  ${size};\n  background: var(--color-shape);\n  -webkit-mask: ${fit};\n  mask: ${fit};\n}`;
+}
+
+const block=(selector:string,vars:Vars,indent='')=>`${indent}${selector} {\n${vars.map(([k,v])=>`${indent}  --${k}: ${v};`).join('\n')}\n${indent}}`;
+export type Piece='shadow'|'type'|'parts'|'pattern'|'shape'|'all';
+/** Whatever differs between light and dark in a piece. */
+function modeVars(piece:Piece,tools:Tools,palette:readonly Swatch[],mode:Mode):Vars{
+  const has=(...names:Piece[])=>piece==='all'||names.includes(piece),colours={...(has('parts')?partColours(palette,mode):{}),...(has('pattern')?patternColours(tools.pattern,palette,mode):{})};
+  return [...Object.entries(colours).map(([k,v])=>[`color-${k}`,v] as const),...(has('shadow','parts')?shadowVars(tools.shadow,palette[0].hex,mode):[])];
+}
+/** Whatever is the same in both. */
+function sharedVars(piece:Piece,tools:Tools,palette:readonly Swatch[]):Vars{
+  const has=(name:Piece)=>piece==='all'||name===piece;
+  return [...(has('parts')?[['radius',px(tools.parts.corner)] as const]:[]),...(has('type')?typeVars(tools.type):[]),...(has('shape')?shapeVars(tools.shape,palette):[])];
+}
+const rules=(piece:Piece,tools:Tools,scope='')=>[piece==='parts'||piece==='all'?partRules(tools.parts,scope):'',piece==='pattern'||piece==='all'?patternRule(tools.pattern,scope):'',piece==='shape'||piece==='all'?shapeRule(tools.shape,scope):''].filter(Boolean);
+
 /** CSS to paste into a website. Each piece works without the others. */
 export function toolCss(piece:Piece,tools:Tools,palette:readonly Swatch[]){
-  if(piece==='type')return `${block(':root',typeVars(tools.type))}\n`;
-  const parts=piece!=='shadow',light=modeVars(tools,palette,'light',parts),dark=modeVars(tools,palette,'dark',parts);
-  const root:Vars=[...light,...(parts?[['radius',px(tools.parts.corner)] as const]:[]),...(piece==='all'?typeVars(tools.type):[])];
-  const night=tools.dark==='device'?`@media (prefers-color-scheme: dark) {\n${block(':root',dark,'  ')}\n}`:block('[data-theme="dark"]',dark);
-  return `${[block(':root',root),night,...(parts?[partRules(tools.parts)]:[])].join('\n\n')}\n`;
+  const light=modeVars(piece,tools,palette,'light'),dark=modeVars(piece,tools,palette,'dark');
+  const night=!dark.length?[]:[tools.dark==='device'?`@media (prefers-color-scheme: dark) {\n${block(':root',dark,'  ')}\n}`:block('[data-theme="dark"]',dark)];
+  return `${[block(':root',[...light,...sharedVars(piece,tools,palette)]),...night,...rules(piece,tools)].join('\n\n')}\n`;
 }
 /** The same rules, kept inside `scope` and in one mode, so the page can show exactly what will be copied. */
-export const demoCss=(tools:Tools,palette:readonly Swatch[],mode:Mode,scope:string)=>`${block(scope,[...modeVars(tools,palette,mode,true),['radius',px(tools.parts.corner)]])}\n${partRules(tools.parts,`${scope} `)}`;
+export const demoCss=(tools:Tools,palette:readonly Swatch[],mode:Mode,scope:string)=>[block(scope,[...modeVars('all',tools,palette,mode),...sharedVars('all',tools,palette)]),...rules('all',tools,`${scope} `)].join('\n');

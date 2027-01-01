@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Copy, Moon, RotateCcw, Sun } from 'lucide-react';
+import { Code, Copy, Link as LinkIcon, Moon, RotateCcw, Shuffle, Sun } from 'lucide-react';
 import { toast } from 'sonner';
 import { Select, Tabs } from './Controls';
 import { Tag } from './Spray';
 import { Help } from './Tip';
-import { DEFAULTS, demoCss, HOVERS, LIMITS, partColours, PARTS, PRESETS, readTools, SCALES, SHADOWS, sizeAt, spaceSteps, textSteps, toolCss, type Mode, type Piece, type Tools as Settings } from './css';
+import { decodeTools, DEFAULTS, demoCss, encodeTools, HOVERS, inkAt, LIMITS, partColours, PARTS, patternColours, PATTERNS, PRESETS, readTools, SCALES, SHADOWS, SHAPES, shapeSvg, sizeAt, spaceSteps, textSteps, THICK, toolCss, type Mode, type Piece, type Tools as Settings } from './css';
 import { contrastRatio, describePalette, type Swatch } from './colorEngine';
 
 const KEY='chromatic38-tools';
 const MODES=[['light','Light','See everything on a light page.'],['dark','Dark','See everything on a dark page. The copied CSS always has both.']] as const;
+const JUMPS=[['shadow','Shadows'],['type','Text'],['parts','Components'],['pattern','Patterns'],['shape','Shapes']] as const;
 const SCREENS=[['phone','Phone','Sizes on a screen 360 pixels wide.'],['desktop','Desktop','Sizes on a screen 1240 pixels wide or more.']] as const;
 const DARK=[{value:'device',label:"The visitor's device"},{value:'attribute',label:'A switch on your site'}] as const;
 
@@ -17,16 +18,38 @@ function Slide({label,about,value,range,step=1,unit='',disabled,onChange}:{label
   const id=useId();
   return <div className="slide"><div className="slide-head"><label htmlFor={id}>{label}</label><Help about={label}>{about}</Help><span className="mono">{value}{unit}</span></div><input id={id} type="range" min={range[0]} max={range[1]} step={step} value={value} aria-valuetext={`${value}${unit}`} disabled={disabled} onChange={e=>onChange(Number(e.target.value))}/></div>;
 }
+/** Goes to a section, and marks the one being read. */
+function Jump(){
+  const bar=useRef<HTMLElement>(null),[here,setHere]=useState('');
+  useEffect(()=>{
+    const sections=[...document.querySelectorAll('.tool')];
+    // Runs when a section crosses a line near the top of the window. The last one above the line is being read.
+    const seen=new IntersectionObserver(()=>setHere(sections.filter(s=>s.getBoundingClientRect().top<innerHeight*.31).pop()?.getAttribute('aria-labelledby')??''),{rootMargin:'-30% 0px -69% 0px'});
+    sections.forEach(s=>seen.observe(s));
+    if(location.hash)document.getElementById(location.hash.slice(1))?.scrollIntoView(); // the page loads after the router has looked for it
+    return()=>seen.disconnect();
+  },[]);
+  useEffect(()=>{const a=bar.current!.querySelector<HTMLElement>('[aria-current]');if(a)bar.current!.scrollTo({left:a.offsetLeft-(bar.current!.clientWidth-a.offsetWidth)/2})},[here]);
+  return <nav className="segmented tool-jump" aria-label="Tools on this page" ref={bar}>{JUMPS.map(([id,name])=><a key={id} href={`#tool-${id}`} aria-current={here===`tool-${id}`?'location':undefined}>{name}</a>)}</nav>;
+}
 const About=({options,value}:{options:readonly (readonly [string,string,string])[];value:string})=><p className="mode-note" aria-live="polite">{options.find(([id])=>id===value)![2]}</p>;
+const Inks=({palette,value,onChange}:{palette:Swatch[];value:number;onChange:(i:number)=>void})=><div className="inks" role="group" aria-label="Colour"><span className="field-label">Colour</span>{palette.map((s,i)=><button type="button" key={i} className="chip" style={{background:s.hex}} aria-pressed={i===value%palette.length} aria-label={`${s.role} ${s.hex}`} data-tip={`${s.role} ${s.hex}`} onClick={()=>onChange(i)}/>)}</div>;
 
-/** Shadows, sizes and components in the palette's colours, as CSS to take away. */
-export default function Tools({palette}:{palette:Swatch[]}){
-  const [tools,setTools]=useState<Settings>(()=>{try{return readTools(localStorage.getItem(KEY))}catch{return DEFAULTS}}),{shadow,type,parts}=tools;
+/** Shadows, sizes, components, patterns and shapes in the palette's colours, as CSS to take away. */
+export default function Tools({palette,link}:{palette:Swatch[];link:string}){
+  const [mine]=useState<Settings>(()=>{try{return readTools(localStorage.getItem(KEY))}catch{return DEFAULTS}}),[sent]=useState(()=>decodeTools(location.search)),[tools,setTools]=useState(sent??mine),{shadow,type,parts,pattern,shape}=tools;
   const [mode,setMode]=useState<Mode>(()=>document.documentElement.dataset.theme==='dark'?'dark':'light'),[screen,setScreen]=useState<'phone'|'desktop'>('desktop');
   useEffect(()=>{try{localStorage.setItem(KEY,JSON.stringify(tools))}catch{/* storage blocked: lasts for this visit */}},[tools]);
-  const set=<K extends 'shadow'|'type'|'parts'>(key:K,to:Partial<Settings[K]>)=>setTools(t=>({...t,[key]:{...t[key],...to}}));
+  useEffect(()=>{
+    if(!sent)return;
+    history.replaceState(history.state,'',location.pathname+location.hash); // or a reload would bring the link's settings back over your changes
+    if(encodeTools(sent)!==encodeTools(mine))toast('Opened the settings in this link',{id:'sent',duration:10000,action:{label:'Use mine',onClick:()=>setTools(mine)}});
+  },[sent,mine]);
+  const share=async()=>{try{await navigator.clipboard.writeText(`${location.origin}/tools?${link}&tools=${encodeTools(tools)}`);toast.success('Link copied',{description:'It opens this palette with these settings.'})}catch{toast('Clipboard unavailable')}};
+  const set=<K extends Exclude<keyof Settings,'dark'>>(key:K,to:Partial<Settings[K]>)=>setTools(t=>({...t,[key]:{...t[key],...to}}));
   const copy=async(piece:Piece,name:string)=>{try{await navigator.clipboard.writeText(toolCss(piece,tools,palette));toast.success(`${name} copied`,{description:'Paste it into your stylesheet.'})}catch{toast('Clipboard unavailable')}};
   const take=(piece:Piece,name:string)=><div className="tool-take"><button className="button" onClick={()=>copy(piece,name)}><Copy size={15}/> Copy this CSS</button><details><summary>Show the CSS</summary><pre tabIndex={0} aria-label={`${name} CSS`}>{toolCss(piece,tools,palette)}</pre></details></div>;
+  const copySvg=async()=>{try{await navigator.clipboard.writeText(shapeSvg(shape,inkAt(palette,shape.colour)));toast.success('SVG copied',{description:'Paste it into Figma, or save it as an .svg file.'})}catch{toast('Clipboard unavailable')}};
   const stage=useRef<HTMLDivElement>(null),turns=shadow.style!=='glow';
   const aim=(e:React.PointerEvent<HTMLDivElement>)=>{
     if(!turns)return;
@@ -35,13 +58,16 @@ export default function Tools({palette}:{palette:Swatch[]}){
   };
   const width=screen==='phone'?360:1240,texts=textSteps(type),spaces=spaceSteps(type),c=partColours(palette,mode);
   const [ink,ground]={solid:[c['on-primary'],c.primary],raised:[c['on-primary'],c.primary],soft:[c['on-soft'],c.soft],outline:[c.link,c.surface]}[parts.style],ratio=contrastRatio(ink,ground),stands=parts.style==='outline'?contrastRatio(c.link,c.surface):contrastRatio(ground,c.surface);
+  const marks=patternColours(pattern,palette,mode),words=Math.min(contrastRatio(c.text,marks.pattern),contrastRatio(c.text,marks['pattern-ink'])),shows=contrastRatio(marks.pattern,marks['pattern-ink']),slants=pattern.style==='stripes'||pattern.style==='grid',wavy=shape.style!=='blob';
   return <div className="wrap panel tools"><style>{demoCss(tools,palette,mode,'.tool-demo')}</style>
-    <div className="panel-heading"><div><h1><Tag colour={palette[0].hex} index={0}>Build with it</Tag></h1><p>Shadows, text sizes and a few components in the colours of {describePalette(palette.map(s=>s.hex)).name}. Take the CSS with you. <Link to="/#studio">Change the palette</Link></p></div></div>
+    <div className="panel-heading"><div><h1><Tag colour={palette[0].hex} index={0}>Build with it</Tag></h1><p>Shadows, text sizes, components, patterns and shapes in the colours of {describePalette(palette.map(s=>s.hex)).name}. Take the CSS with you. <Link to="/#studio">Change the palette</Link></p></div></div>
     <div className="tool-bar">
       <Tabs id="mode-mark" label="Preview on" options={MODES} value={mode} onChange={setMode} icon={id=>id==='light'?<Sun size={15}/>:<Moon size={15}/>}/>
       <div className="lab-end"><Select label="Dark colours follow" value={tools.dark} options={DARK} onChange={dark=>setTools(t=>({...t,dark}))} help={tools.dark==='device'?'Visitors get dark colours when their phone or computer is set to dark.':'Dark colours show when your page has data-theme="dark" on its html element.'}/>
         <button className="button" data-tip="Start this page over. You can undo it." onClick={()=>{const before=tools;setTools(DEFAULTS);toast('Settings reset',{action:{label:'Undo',onClick:()=>setTools(before)}})}}><RotateCcw size={15}/> Reset</button>
-        <button className="button primary" data-tip="Colours, shadows, sizes and components in one stylesheet" onClick={()=>copy('all','All the CSS')}><Copy size={15}/> Copy all CSS</button></div></div>
+        <button className="button" data-tip="Copy a link that opens this palette with these settings" onClick={share}><LinkIcon size={15}/> Copy link</button>
+        <button className="button primary" data-tip="Everything on this page in one stylesheet" onClick={()=>copy('all','All the CSS')}><Copy size={15}/> Copy all CSS</button></div></div>
+    <Jump/>
 
     <section className="tool" aria-labelledby="tool-shadow"><div className="tool-side"><h2 id="tool-shadow"><Tag colour={palette[1%palette.length].hex} index={1%palette.length}>Shadows</Tag></h2><p>Plain grey shadows look dirty on coloured pages, so these carry a little of your base colour.</p>
       <Tabs id="shadow-mark" label="Shadow style" options={SHADOWS} value={shadow.style} onChange={style=>set('shadow',{style})}/><About options={SHADOWS} value={shadow.style}/>
@@ -72,5 +98,25 @@ export default function Tools({palette}:{palette:Swatch[]}){
         <form className="ui-card" onSubmit={e=>e.preventDefault()}><h3>Join the studio</h3><p>One short letter about colour every month.</p><label>Email<input className="ui-input" type="email" placeholder="you@example.com" autoComplete="off"/></label><button className="ui-button" type="button">Sign me up</button></form>
         <dl>{[['Normal',''],['Pointed at','hover'],['Keyboard focus','focus-visible'],['Switched off','off']].map(([name,state])=><div key={name}><dt>{name}</dt><dd><button className="ui-button" type="button" tabIndex={-1} data-state={state||undefined} disabled={state==='off'}>Button</button></dd></div>)}</dl></div>
         <p className="tool-hint" role="status"><b>{ratio.toFixed(1)}:1</b> button text contrast. {ratio>=7?'Easy to read, even with low vision.':'Passes the 4.5:1 needed for small text.'}{stands<3&&` The button ${parts.style==='soft'?'tint':'colour'} is close to the card behind it, so rely on its text, or add a border or a shadow.`}</p>{take('parts','Components')}</div></section>
+
+    <section className="tool" aria-labelledby="tool-pattern"><div className="tool-side"><h2 id="tool-pattern"><Tag colour={palette[4%palette.length].hex} index={4%palette.length}>Patterns</Tag></h2><p>Backgrounds drawn by the browser. There is no image to download, and they stay sharp on every screen.</p>
+      <Tabs id="pattern-mark" label="Pattern" options={PATTERNS} value={pattern.style} onChange={style=>set('pattern',{style,thick:THICK[style]})}/><About options={PATTERNS} value={pattern.style}/>
+      <Inks palette={palette} value={pattern.colour} onChange={colour=>set('pattern',{colour})}/>
+      <Slide label="Strength" about="How much of the colour shows. Under 25% is usually enough behind text." value={pattern.strength} range={LIMITS.strength} unit="%" onChange={strength=>set('pattern',{strength})}/>
+      <Slide label="Spacing" about="The distance from one mark to the next. Small ones read as texture, large ones as decoration." value={pattern.gap} range={LIMITS.gap} unit="px" onChange={gap=>set('pattern',{gap})}/>
+      <Slide label="Thickness" about={pattern.style==='checks'?'Checks always fill half the space, so this does nothing here.':'How much of each step the mark fills. Lines never go under one pixel.'} value={pattern.thick} range={LIMITS.thick} unit="%" disabled={pattern.style==='checks'} onChange={thick=>set('pattern',{thick})}/>
+      <Slide label="Turn" about={slants?'Turns the lines. 45° is the classic stripe.':'Dots and checks only line up straight, so they cannot turn.'} value={pattern.turn} range={LIMITS.turn} step={5} unit="°" disabled={!slants} onChange={turn=>set('pattern',{turn})}/></div>
+      <div className="tool-main"><div className="tool-demo"><div className="ui-pattern pattern-stage"><h3>Open all summer</h3><p>Words on a pattern have to win. If you squint and lose them, turn the strength down.</p></div></div>
+        <p className="tool-hint" role="status"><b>{words.toFixed(1)}:1</b> text contrast where it is weakest. {words>=4.5?'Small text is fine on top.':'Small text needs 4.5:1, so lower the strength or put the words on a plain box.'}{shows<1.08&&' This colour almost matches the page, so the pattern barely shows.'}</p>{take('pattern','Pattern')}</div></section>
+
+    <section className="tool" aria-labelledby="tool-shape"><div className="tool-side"><h2 id="tool-shape"><Tag colour={palette[5%palette.length].hex} index={5%palette.length}>Shapes</Tag></h2><p>Blobs and waves that stretch to fit their box. Press Another one until you like it.</p>
+      <Tabs id="shape-mark" label="Shape" options={SHAPES} value={shape.style} onChange={style=>set('shape',{style})}/><About options={SHAPES} value={shape.style}/>
+      <Inks palette={palette} value={shape.colour} onChange={colour=>set('shape',{colour})}/>
+      <Slide label="Bends" about="How many times the edge changes direction. Fewer looks calmer." value={shape.bends} range={LIMITS.bends} onChange={bends=>set('shape',{bends})}/>
+      <Slide label="Swing" about={wavy?'How far the waves rise and fall.':'How far it strays from a circle.'} value={shape.swing} range={LIMITS.swing} unit="%" onChange={swing=>set('shape',{swing})}/>
+      <Slide label="Height" about={wavy?'The height on a wide screen. Phones get down to half of it.':'A blob takes the size of its box, so set the width on your own page.'} value={shape.tall} range={LIMITS.tall} step={5} unit="px" disabled={!wavy} onChange={tall=>set('shape',{tall})}/></div>
+      <div className="tool-main"><div className="tool-demo shape-stage" data-wavy={wavy||undefined}>{wavy&&<div><h3>Your section ends here</h3><p>The wave takes over from a straight edge.</p></div>}<div className="ui-shape"/></div>
+        <p className="tool-hint">{wavy?'Put an empty element with this class last in the section, and give the next section the same colour. For a top edge, add rotate: 180deg.':'The class works on an empty element, a photo or a video.'}{contrastRatio(inkAt(palette,shape.colour),c.background)<1.15&&' This colour almost matches the page behind it, so try another.'}</p>
+        <div className="button-row"><button className="button" onClick={()=>set('shape',{seed:Math.floor(Math.random()*LIMITS.seed[1])})}><Shuffle size={15}/> Another one</button><button className="button" data-tip="The shape as a picture, for Figma or an image file" onClick={copySvg}><Code size={15}/> Copy SVG</button></div>{take('shape','Shape')}</div></section>
   </div>;
 }

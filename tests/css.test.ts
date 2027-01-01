@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { contrastRatio, generatePalette, HARMONIES } from '../src/colorEngine.ts';
-import { DEFAULTS, LIMITS, partColours, PARTS, readTools, SCALES, PRESETS, shadow, SHADOWS, sizeAt, spaceSteps, textSteps, toolCss, type Tools } from '../src/css.ts';
+import { decodeTools, DEFAULTS, encodeTools, LIMITS, partColours, PARTS, PATTERNS, patternColours, readTools, SCALES, PRESETS, shadow, SHADOWS, SHAPES, shapeSvg, sizeAt, spaceSteps, textSteps, toolCss, type Tools } from '../src/css.ts';
 
 const palette = generatePalette('#2477F2', 'chromatic38', 5);
 
@@ -30,21 +30,51 @@ test('sizes never shrink up the scale, and phones never get the larger size', ()
 });
 
 test('the CSS is complete: every variable it uses is defined, in every mode', () => {
-  for (const [style] of SHADOWS) for (const [part] of PARTS) for (const hover of ['shade', 'lift', 'none'] as const) for (const dark of ['device', 'attribute'] as const) {
-    const tools: Tools = { ...DEFAULTS, shadow: { ...DEFAULTS.shadow, style }, parts: { ...DEFAULTS.parts, style: part, hover }, dark };
-    for (const piece of ['shadow', 'type', 'parts', 'all'] as const) {
+  for (const [i, [style]] of SHADOWS.entries()) for (const [part] of PARTS) for (const hover of ['shade', 'lift', 'none'] as const) for (const dark of ['device', 'attribute'] as const) {
+    const tools: Tools = { ...DEFAULTS, shadow: { ...DEFAULTS.shadow, style }, parts: { ...DEFAULTS.parts, style: part, hover }, pattern: { ...DEFAULTS.pattern, style: PATTERNS[i][0] }, shape: { ...DEFAULTS.shape, style: SHAPES[i % 3][0] }, dark };
+    for (const piece of ['shadow', 'type', 'parts', 'pattern', 'shape', 'all'] as const) {
       const css = toolCss(piece, tools, palette), root = css.slice(0, css.indexOf('}'));
       assert.equal(css.split('{').length, css.split('}').length);
       assert.doesNotMatch(css, /NaN|undefined|null/);
       for (const [, name] of css.matchAll(/var\((--[\w-]+)\)/g)) assert.ok(root.includes(`${name}:`), `${piece} uses ${name}`);
-      if (piece !== 'type') assert.ok(css.includes(dark === 'device' ? 'prefers-color-scheme: dark' : '[data-theme="dark"]'));
+      if (piece !== 'type' && piece !== 'shape') assert.ok(css.includes(dark === 'device' ? 'prefers-color-scheme: dark' : '[data-theme="dark"]'));
     }
   }
 });
 
 test('damaged settings fall back one by one', () => {
   for (const bad of [null, '', '{', '[]', '7', 'null', '{"shadow":5,"type":null}']) assert.deepEqual(readTools(bad), DEFAULTS);
-  const mine: Tools = { shadow: { style: 'glow', depth: 30, strength: 80, angle: -45 }, type: { style: 'compact', size: 15, ratio: 1.3, room: 1.2 }, parts: { style: 'soft', corner: 0, line: 2, ring: 4, hover: 'lift' }, dark: 'attribute' };
+  const mine: Tools = { shadow: { style: 'glow', depth: 30, strength: 80, angle: -45 }, type: { style: 'compact', size: 15, ratio: 1.3, room: 1.2 }, parts: { style: 'soft', corner: 0, line: 2, ring: 4, hover: 'lift' }, pattern: { style: 'grid', gap: 40, thick: 10, turn: 0, strength: 30, colour: 2 }, shape: { style: 'layers', bends: 4, swing: 80, tall: 90, seed: 123, colour: 1 }, dark: 'attribute' };
   assert.deepEqual(readTools(JSON.stringify(mine)), mine);
+  // A link carries every setting. A damaged or shortened one falls back the same way, and a palette link has none.
+  const link = (tools: string) => decodeTools(`?v=2&base=2477F2&tools=${tools}`);
+  assert.deepEqual(link(encodeTools(mine)), mine); assert.deepEqual(link(encodeTools(DEFAULTS)), DEFAULTS);
+  assert.equal(encodeURIComponent(encodeTools(mine)), encodeTools(mine));
+  assert.equal(decodeTools('?v=2&base=2477F2'), null);
+  for (const bad of ['x', '____', '<b>_1e9_%zz', '9'.repeat(5000)]) assert.deepEqual(link(bad), DEFAULTS);
+  assert.deepEqual(link(encodeTools(mine).split('_').slice(0, 5).join('_')), { ...DEFAULTS, dark: mine.dark, shadow: mine.shadow });
+  assert.equal(encodeTools(DEFAULTS), 'device_soft_18_55_0_comfortable_16_1.22_1_solid_10_1_3_shade_stripes_24_50_45_20_0_blob_6_50_140_7_0'); // changing the order breaks shared links
   assert.equal(readTools(JSON.stringify({ ...mine, shadow: { ...mine.shadow, depth: 9999, style: 'x}body{' } })).shadow.depth, DEFAULTS.shadow.depth);
+});
+
+test('shapes stay inside their box, repeat for a seed, and change with it', () => {
+  for (const [style] of SHAPES) for (const bends of LIMITS.bends) for (const swing of LIMITS.swing) for (let seed = 0; seed < 40; seed++) {
+    const shape = { ...DEFAULTS.shape, style, bends, swing, seed }, svg = shapeSvg(shape), wide = style === 'blob' ? 200 : 1200;
+    assert.equal(svg, shapeSvg(shape)); assert.notEqual(svg, shapeSvg({ ...shape, seed: seed + 1 }));
+    for (const [, d] of svg.matchAll(/ d="([^"]+)"/g)) {
+      const all = d.match(/-?[\d.]+/g)!.map(Number); assert.equal(all.length % 2, 0);
+      const [x, y, ...rest] = all, curves = d.split('C').length - 1; let a = [x, y];
+      for (let i = 0; i < curves; i++) {
+        const q = rest.slice(i * 6, i * 6 + 6);
+        for (let t = 0; t <= 1; t += .05) [0, 1].forEach(k => { const u = 1 - t, v = u ** 3 * a[k] + 3 * u * u * t * q[k] + 3 * u * t * t * q[k + 2] + t ** 3 * q[k + 4]; assert.ok(v >= 0 && v <= [wide, 200][k], `${style} ${bends} ${swing} ${seed}: ${v}`); });
+        a = q.slice(4);
+      }
+    }
+  }
+});
+
+test('patterns and shapes work with a smaller palette, and full strength is the exact colour', () => {
+  const small = palette.slice(0, 3), pattern = { ...DEFAULTS.pattern, colour: 7, strength: 100 };
+  assert.equal(patternColours(pattern, small, 'dark')['pattern-ink'], small[1].hex);
+  assert.ok(toolCss('shape', { ...DEFAULTS, shape: { ...DEFAULTS.shape, colour: 7 } }, small).includes(small[1].hex));
 });
