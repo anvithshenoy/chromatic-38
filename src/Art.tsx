@@ -6,6 +6,10 @@ import { ColourPicker, Select, Tabs } from './Controls';
 import { Tag } from './Spray';
 import { Dna } from './Wheel';
 import { drawArt, type Style } from './art';
+import { KEY, readTools } from './css';
+import { facesOf } from './fontFiles';
+import { fontOf, webFonts } from './pairs';
+import { drawPoster, type Picture, type Poster } from './poster';
 import { describePalette, gradientCss, mix, type Gradient, type Swatch } from './colorEngine';
 
 const STYLES:readonly (readonly [Style,string,string])[]=[['spray','Spray','Loose bursts of paint with drips.'],['tiles','Tiles','A grid of simple cut shapes.'],['ridges','Ridges','Layered hills, light at the back.']];
@@ -78,12 +82,39 @@ function GradientLab({colors}:{colors:string[]}){
   </section>;
 }
 
-/** Things made from the palette: generated artwork and gradients. */
+const PICTURES:readonly (readonly [Picture,string,string])[]=[...STYLES,['pattern','Pattern','Your pattern from the Tools page.'],['shape','Shape','Your shape from the Tools page.']];
+const SHEETS=[{value:'square',label:'Square post, 2160 × 2160',w:2160,h:2160},{value:'story',label:'Story, 1080 × 1920',w:1080,h:1920},{value:'print',label:'A4 to print, 2480 × 3508',w:2480,h:3508}] as const;
+
+function PosterMaker({colors}:{colors:string[]}){
+  const canvas=useRef<HTMLCanvasElement>(null),[tools]=useState(()=>{try{return readTools(localStorage.getItem(KEY))}catch{return readTools(null)}}),[size,setSize]=useState<typeof SHEETS[number]['value']>('square'),[ready,setReady]=useState(false);
+  const [poster,setPoster]=useState<Poster>({headline:'Paint the town on Sunday',line:'Bring old clothes. Doors open at 10:30.',picture:'shape',ground:0,seed:0}),{w,h}=SHEETS.find(s=>s.value===size)!,key=colors.join(),set=(to:Partial<Poster>)=>setPoster(p=>({...p,...to}));
+  const {heading,body}=tools.fonts,fonts=webFonts(tools.fonts);
+  // A canvas does not wait for fonts, so nothing is drawn until they are here. If one fails, the fallback font is used.
+  useEffect(()=>{let on=true;Promise.allSettled(fonts.map(f=>document.fonts.load(`${f.weight} 40px '${f.name}'`))).then(()=>{if(on)setReady(true)});return()=>{on=false}},[]);
+  useEffect(()=>{
+    if(!ready)return;
+    const el=canvas.current!,k=1200/Math.max(w,h);el.width=Math.round(w*k);el.height=Math.round(h*k);
+    drawPoster(el.getContext('2d')!,el.width,el.height,key.split(','),tools,poster);
+  },[key,poster,ready,tools,w,h]);
+  const download=()=>{const full=document.createElement('canvas');full.width=w;full.height=h;const c=full.getContext('2d');if(!c){toast.error('The image could not be made. Try a smaller size.');return}drawPoster(c,w,h,colors,tools,poster);save(full,`chromatic-38-poster-${size}.png`)};
+  return <section className="gradient-lab poster-lab" id="poster" aria-labelledby="poster-title"><style>{facesOf(fonts)}</style>
+    <div className="panel-heading"><div><h2 id="poster-title"><Tag colour={colors[2%colors.length]} index={2}>Poster</Tag></h2><p>Type something and it fits itself to the page. Set in {fontOf(heading).name}{heading!==body&&` and ${fontOf(body).name}`}, which you can change in <Link className="underline-link" to="/tools#tool-fonts">Tools</Link>.</p></div></div>
+    <div className="poster-grid"><div className="poster-words">
+      <div className="field"><label htmlFor="poster-headline">Headline</label><div className="input"><input id="poster-headline" maxLength={80} value={poster.headline} onChange={e=>set({headline:e.target.value})}/></div></div>
+      <div className="field"><label htmlFor="poster-line">Smaller line</label><div className="input"><input id="poster-line" maxLength={120} value={poster.line} onChange={e=>set({line:e.target.value})}/></div></div>
+      <Select label="Picture" value={poster.picture} options={PICTURES.map(([value,label])=>({value,label}))} onChange={picture=>set({picture})}/>
+      <div className="stop-tools" role="group" aria-label="Background"><span className="field-label">Background</span>{colors.map((hex,i)=><button key={i} className="chip" style={{background:hex}} aria-pressed={poster.ground%colors.length===i} aria-label={`Use ${hex}`} onClick={()=>set({ground:i})}/>)}</div>
+      <Select label="Size" value={size} options={SHEETS} onChange={setSize}/>
+      <div className="button-row"><button className="button primary" disabled={!ready} onClick={download}><Download size={15}/> Download poster</button>{poster.picture!=='pattern'&&<button className="button" data-tip="Keep the words and draw the picture again" onClick={()=>set({seed:1+Math.floor(Math.random()*1e6)})}><Shuffle size={15}/> Another picture</button>}</div>
+    </div><div className="artwork-frame"><canvas ref={canvas} role="img" aria-label={`Poster: ${poster.headline}. ${poster.line}`}/></div></div></section>;
+}
+
+/** Things made from the palette: generated artwork, gradients and posters. */
 export default function Art({palette,onRandom}:{palette:Swatch[];onRandom:()=>void}){
   const colors=palette.map(c=>c.hex);
   return <div className="wrap panel art">
-    <div className="panel-heading"><div><h1><Tag colour={colors[0]} index={0}>Make something with it</Tag></h1><p>Artwork and gradients in your palette. They make decent wallpapers.</p></div>
+    <div className="panel-heading"><div><h1><Tag colour={colors[0]} index={0}>Make something with it</Tag></h1><p>Artwork, gradients and posters in your palette.</p></div>
       <div className="art-palette"><Dna colors={colors} size={52}/><div><strong>{describePalette(colors).name}</strong><Link className="underline-link" to="/#studio">Change the palette</Link></div><button className="icon-button outlined" onClick={onRandom} aria-label="Random palette" data-tip="Try a random base colour (Space)"><Shuffle size={16}/></button></div></div>
-    <Artwork colors={colors}/><GradientLab colors={colors}/>
+    <Artwork colors={colors}/><GradientLab colors={colors}/><PosterMaker colors={colors}/>
   </div>;
 }

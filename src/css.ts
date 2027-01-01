@@ -1,4 +1,5 @@
 import { dice } from './art.ts';
+import { fontImport, fontOf, FONTS, fontStack, type Fonts } from './pairs.ts';
 import { contrastRatio, hexToRgb, interfaceTone, mix, readable, type Swatch } from './colorEngine.ts';
 
 export type Mode='light'|'dark';
@@ -31,19 +32,31 @@ export const SHAPES:Option<'blob'|'wave'|'layers'>=[
   ['wave','Wave','A curved edge for the bottom of a section.'],
   ['layers','Layered waves','Three waves. The ones behind are fainter, so it reads as depth.']];
 
+export const MOTIONS:Option<'swift'|'smooth'|'bouncy'|'steady'>=[
+  ['swift','Swift','Jumps off the line, then settles. Right for menus and buttons.'],
+  ['smooth','Smooth','Eases in and out. Calm, and better a little slower.'],
+  ['bouncy','Bouncy','Overshoots, then comes back. Fun once, annoying on every click.'],
+  ['steady','Steady','The same speed all the way. It feels like a machine, so keep it for progress bars.']];
+
 export type Tools={
   shadow:{style:typeof SHADOWS[number][0];depth:number;strength:number;angle:number};
   type:{style:typeof SCALES[number][0];size:number;ratio:number;room:number};
   parts:{style:typeof PARTS[number][0];corner:number;line:number;ring:number;hover:typeof HOVERS[number][0]};
   pattern:{style:typeof PATTERNS[number][0];gap:number;thick:number;turn:number;strength:number;colour:number};
   shape:{style:typeof SHAPES[number][0];bends:number;swing:number;tall:number;seed:number;colour:number};
+  fonts:Fonts;
+  motion:{style:typeof MOTIONS[number][0];speed:number;travel:number;bounce:number;stagger:number};
   dark:'device'|'attribute';
 };
 export const PRESETS:Record<Tools['type']['style'],Omit<Tools['type'],'style'>>={compact:{size:15,ratio:1.15,room:.8},comfortable:{size:16,ratio:1.22,room:1},editorial:{size:18,ratio:1.33,room:1.3}};
 /** How thick each pattern starts: what suits a stripe would fill a grid in. */
 export const THICK:Record<Tools['pattern']['style'],number>={stripes:50,dots:35,grid:8,checks:50};
-export const LIMITS={depth:[2,48],strength:[10,100],angle:[-180,180],size:[14,20],ratio:[1.1,1.4],room:[.7,1.5],corner:[0,28],line:[0,4],ring:[2,5],gap:[8,80],thick:[5,70],turn:[0,180],bends:[3,9],swing:[10,100],tall:[40,240],seed:[0,1e6],colour:[0,7]} as const;
-export const DEFAULTS:Tools={shadow:{style:'soft',depth:18,strength:55,angle:0},type:{style:'comfortable',...PRESETS.comfortable},parts:{style:'solid',corner:10,line:1,ring:3,hover:'shade'},pattern:{style:'stripes',gap:24,thick:50,turn:45,strength:20,colour:0},shape:{style:'blob',bends:6,swing:50,tall:140,seed:7,colour:0},dark:'device'};
+/** Where the Tools page keeps its settings in this browser. */
+export const KEY='chromatic38-tools';
+/** A speed that suits each kind of movement. */
+export const SPEED:Record<Tools['motion']['style'],number>={swift:220,smooth:380,bouncy:460,steady:300};
+export const LIMITS={depth:[2,48],strength:[10,100],angle:[-180,180],size:[14,20],ratio:[1.1,1.4],room:[.7,1.5],corner:[0,28],line:[0,4],ring:[2,5],gap:[8,80],thick:[5,70],turn:[0,180],bends:[3,9],swing:[10,100],tall:[40,240],seed:[0,1e6],colour:[0,7],speed:[80,900],travel:[0,80],bounce:[0,100],stagger:[0,200]} as const;
+export const DEFAULTS:Tools={shadow:{style:'soft',depth:18,strength:55,angle:0},type:{style:'comfortable',...PRESETS.comfortable},parts:{style:'solid',corner:10,line:1,ring:3,hover:'shade'},pattern:{style:'stripes',gap:24,thick:50,turn:45,strength:20,colour:0},shape:{style:'blob',bends:6,swing:50,tall:140,seed:7,colour:0},fonts:{heading:'system',body:'system'},motion:{style:'swift',speed:220,travel:16,bounce:50,stagger:60},dark:'device'};
 
 /** Settings from storage. Anything missing, damaged or out of range goes back to its default. */
 export function readTools(text:string|null):Tools{
@@ -52,20 +65,22 @@ export function readTools(text:string|null):Tools{
   const pick=<T extends string>(v:unknown,options:readonly (readonly [T,...unknown[]])[],or:T)=>options.find(([id])=>id===v)?.[0]??or;
   const num=(v:unknown,key:keyof typeof LIMITS,or:number)=>typeof v==='number'&&v>=LIMITS[key][0]&&v<=LIMITS[key][1]?v:or;
   const whole=(v:unknown,key:keyof typeof LIMITS,or:number)=>Math.round(num(v,key,or));
-  const {shadow:s,type:t,parts:p,pattern:m,shape:f}=raw,d=DEFAULTS;
+  const {shadow:s,type:t,parts:p,pattern:m,shape:f,fonts:w,motion:g}=raw,d=DEFAULTS,names=FONTS.map(x=>[x.id] as const);
   return {
     shadow:{style:pick(s?.style,SHADOWS,d.shadow.style),depth:num(s?.depth,'depth',d.shadow.depth),strength:num(s?.strength,'strength',d.shadow.strength),angle:num(s?.angle,'angle',d.shadow.angle)},
     type:{style:pick(t?.style,SCALES,d.type.style),size:num(t?.size,'size',d.type.size),ratio:num(t?.ratio,'ratio',d.type.ratio),room:num(t?.room,'room',d.type.room)},
     parts:{style:pick(p?.style,PARTS,d.parts.style),corner:num(p?.corner,'corner',d.parts.corner),line:num(p?.line,'line',d.parts.line),ring:num(p?.ring,'ring',d.parts.ring),hover:pick(p?.hover,HOVERS,d.parts.hover)},
     pattern:{style:pick(m?.style,PATTERNS,d.pattern.style),gap:num(m?.gap,'gap',d.pattern.gap),thick:num(m?.thick,'thick',d.pattern.thick),turn:num(m?.turn,'turn',d.pattern.turn),strength:num(m?.strength,'strength',d.pattern.strength),colour:whole(m?.colour,'colour',d.pattern.colour)},
     shape:{style:pick(f?.style,SHAPES,d.shape.style),bends:whole(f?.bends,'bends',d.shape.bends),swing:num(f?.swing,'swing',d.shape.swing),tall:num(f?.tall,'tall',d.shape.tall),seed:whole(f?.seed,'seed',d.shape.seed),colour:whole(f?.colour,'colour',d.shape.colour)},
+    fonts:{heading:pick(w?.heading,names,d.fonts.heading),body:pick(w?.body,names.filter(([id])=>fontOf(id).reads),d.fonts.body)},
+    motion:{style:pick(g?.style,MOTIONS,d.motion.style),speed:num(g?.speed,'speed',d.motion.speed),travel:num(g?.travel,'travel',d.motion.travel),bounce:num(g?.bounce,'bounce',d.motion.bounce),stagger:num(g?.stagger,'stagger',d.motion.stagger)},
     dark:(raw.dark as unknown)==='attribute'?'attribute':'device',
   };
 }
 
 /** The order of settings in a link. Only ever add to the end, or links already shared will change. */
 const IN_LINK=['dark','shadow.style','shadow.depth','shadow.strength','shadow.angle','type.style','type.size','type.ratio','type.room','parts.style','parts.corner','parts.line','parts.ring','parts.hover',
-  'pattern.style','pattern.gap','pattern.thick','pattern.turn','pattern.strength','pattern.colour','shape.style','shape.bends','shape.swing','shape.tall','shape.seed','shape.colour'].map(k=>k.split('.'));
+  'pattern.style','pattern.gap','pattern.thick','pattern.turn','pattern.strength','pattern.colour','shape.style','shape.bends','shape.swing','shape.tall','shape.seed','shape.colour','fonts.heading','fonts.body','motion.style','motion.speed','motion.travel','motion.bounce','motion.stagger'].map(k=>k.split('.'));
 export const encodeTools=(tools:Tools)=>IN_LINK.map(([group,key])=>{const at=(tools as Record<string,unknown>)[group];return String(key?(at as Record<string,unknown>)[key]:at)}).join('_');
 /** The settings in a link, or null if it has none. It can come from anyone, so it gets the same checks as storage. */
 export function decodeTools(query:string):Tools|null{
@@ -182,8 +197,16 @@ function shapeRule({style,tall}:Tools['shape'],scope=''){
   return `${scope}.ui-shape {\n  ${size};\n  background: var(--color-shape);\n  -webkit-mask: ${fit};\n  mask: ${fit};\n}`;
 }
 
+const easing=({style,bounce}:Tools['motion'])=>({swift:'cubic-bezier(0.2, 0.8, 0.2, 1)',smooth:'cubic-bezier(0.45, 0, 0.25, 1)',bouncy:`cubic-bezier(0.34, ${n(1+bounce/100*1.3)}, 0.64, 1)`,steady:'linear'}[style]);
+const motionVars=(m:Tools['motion']):Vars=>[['speed',`${n(m.speed)}ms`],['ease-ui',easing(m)]];
+/** People who ask their device for less motion get a plain fade, and buttons that change at once. */
+const motionRule=({travel,stagger}:Tools['motion'],scope='')=>`${scope}.ui-button {\n  transition-duration: var(--speed);\n  transition-timing-function: var(--ease-ui);\n}\n\n${scope}.ui-enter {\n  animation: ui-enter var(--speed) var(--ease-ui) calc(var(--order, 0) * ${n(stagger)}ms) both;\n}\n\n@keyframes ui-enter {\n  from { opacity: 0; transform: translateY(${px(travel)}); }\n}\n\n@keyframes ui-fade {\n  from { opacity: 0; }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  ${scope}.ui-button { transition: none; }\n  ${scope}.ui-enter { animation-name: ui-fade; }\n}`;
+
 const block=(selector:string,vars:Vars,indent='')=>`${indent}${selector} {\n${vars.map(([k,v])=>`${indent}  --${k}: ${v};`).join('\n')}\n${indent}}`;
-export type Piece='shadow'|'type'|'parts'|'pattern'|'shape'|'all';
+const fontVars=({heading,body}:Fonts):Vars=>[['font-heading',fontStack(heading)],['font-body',fontStack(body)],['weight-heading',`${fontOf(heading).weight}`]];
+const fontRule=(scope='')=>`${scope?scope.trim():'body'} {\n  font-family: var(--font-body);\n}\n\n${scope?`${scope}:is(h1, h2, h3)`:'h1, h2, h3'} {\n  font-family: var(--font-heading);\n  font-weight: var(--weight-heading);\n}`;
+
+export type Piece='shadow'|'fonts'|'type'|'parts'|'pattern'|'shape'|'motion'|'all';
 /** Whatever differs between light and dark in a piece. */
 function modeVars(piece:Piece,tools:Tools,palette:readonly Swatch[],mode:Mode):Vars{
   const has=(...names:Piece[])=>piece==='all'||names.includes(piece),colours={...(has('parts')?partColours(palette,mode):{}),...(has('pattern')?patternColours(tools.pattern,palette,mode):{})};
@@ -192,15 +215,31 @@ function modeVars(piece:Piece,tools:Tools,palette:readonly Swatch[],mode:Mode):V
 /** Whatever is the same in both. */
 function sharedVars(piece:Piece,tools:Tools,palette:readonly Swatch[]):Vars{
   const has=(name:Piece)=>piece==='all'||name===piece;
-  return [...(has('parts')?[['radius',px(tools.parts.corner)] as const]:[]),...(has('type')?typeVars(tools.type):[]),...(has('shape')?shapeVars(tools.shape,palette):[])];
+  return [...(has('parts')?[['radius',px(tools.parts.corner)] as const]:[]),...(has('fonts')?fontVars(tools.fonts):[]),...(has('type')?typeVars(tools.type):[]),...(has('shape')?shapeVars(tools.shape,palette):[]),...(has('motion')?motionVars(tools.motion):[])];
 }
-const rules=(piece:Piece,tools:Tools,scope='')=>[piece==='parts'||piece==='all'?partRules(tools.parts,scope):'',piece==='pattern'||piece==='all'?patternRule(tools.pattern,scope):'',piece==='shape'||piece==='all'?shapeRule(tools.shape,scope):''].filter(Boolean);
+const rules=(piece:Piece,tools:Tools,scope='')=>[piece==='fonts'||piece==='all'?fontRule(scope):'',piece==='parts'||piece==='all'?partRules(tools.parts,scope):'',piece==='pattern'||piece==='all'?patternRule(tools.pattern,scope):'',piece==='shape'||piece==='all'?shapeRule(tools.shape,scope):'',piece==='motion'||piece==='all'?motionRule(tools.motion,scope):''].filter(Boolean);
 
-/** CSS to paste into a website. Each piece works without the others. */
-export function toolCss(piece:Piece,tools:Tools,palette:readonly Swatch[]){
+/** CSS to paste into a website. Each piece works without the others. `fetched` is false for a page that carries its own fonts. */
+export function toolCss(piece:Piece,tools:Tools,palette:readonly Swatch[],fetched=true){
   const light=modeVars(piece,tools,palette,'light'),dark=modeVars(piece,tools,palette,'dark');
   const night=!dark.length?[]:[tools.dark==='device'?`@media (prefers-color-scheme: dark) {\n${block(':root',dark,'  ')}\n}`:block('[data-theme="dark"]',dark)];
-  return `${[block(':root',[...light,...sharedVars(piece,tools,palette)]),...night,...rules(piece,tools)].join('\n\n')}\n`;
+  const load=fetched&&(piece==='fonts'||piece==='all')?fontImport(tools.fonts):'';
+  return `${[...(load?[load]:[]),block(':root',[...light,...sharedVars(piece,tools,palette)]),...night,...rules(piece,tools)].join('\n\n')}\n`;
+}
+/** The same piece for Tailwind 4: colours, text, fonts, shadows and gaps become utilities, such as `bg-primary`, `shadow-md` and `p-gap-4`. */
+export function toolTailwind(piece:Piece,tools:Tools,palette:readonly Swatch[]){
+  const light=modeVars(piece,tools,palette,'light'),dark=modeVars(piece,tools,palette,'dark'),shared=sharedVars(piece,tools,palette),theme:Vars[number][]=[],root:Vars[number][]=[];
+  const lifted=(vars:Vars):Vars=>vars.map(([k,v])=>[k.replace(/^shadow-/,'elevation-'),v] as const); // Tailwind writes a shadow's value into the utility, so dark mode has to change a variable inside it
+  for(const [k,v] of [...light,...shared]){
+    if(k.startsWith('shadow-')){theme.push([k,`var(--${k.replace('shadow-','elevation-')})`]);root.push([k.replace('shadow-','elevation-'),v])}
+    else if(k.startsWith('leading-'))theme.push([`text-${k.slice(8)}--line-height`,v]);
+    else if(k.startsWith('space-'))theme.push([`spacing-gap-${k.slice(6)}`,v]);
+    else if(k==='radius'){theme.push(['radius-ui','var(--radius)']);root.push([k,v])}
+    else (/^(color|text|font|ease)-/.test(k)?theme:root).push([k,v]);
+  }
+  const load=piece==='fonts'||piece==='all'?fontImport(tools.fonts):'',made=rules(piece,tools).join('\n\n');
+  const night=!dark.length?'':tools.dark==='device'?`@media (prefers-color-scheme: dark) {\n${block(':root',lifted(dark),'  ')}\n}`:block('[data-theme="dark"]',lifted(dark));
+  return `${[[load,'@import "tailwindcss";'].filter(Boolean).join('\n'),night&&tools.dark==='attribute'?'@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));':'',theme.length?block('@theme static',theme):'',root.length?block(':root',root):'',night,made&&`@layer components {\n${made.replace(/^(?=.)/gm,'  ')}\n}`].filter(Boolean).join('\n\n')}\n`;
 }
 /** The same rules, kept inside `scope` and in one mode, so the page can show exactly what will be copied. */
 export const demoCss=(tools:Tools,palette:readonly Swatch[],mode:Mode,scope:string)=>[block(scope,[...modeVars('all',tools,palette,mode),...sharedVars('all',tools,palette)]),...rules('all',tools,`${scope} `)].join('\n');

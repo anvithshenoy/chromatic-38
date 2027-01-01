@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { contrastRatio, generatePalette, HARMONIES } from '../src/colorEngine.ts';
-import { decodeTools, DEFAULTS, encodeTools, LIMITS, partColours, PARTS, PATTERNS, patternColours, readTools, SCALES, PRESETS, shadow, SHADOWS, SHAPES, shapeSvg, sizeAt, spaceSteps, textSteps, toolCss, type Tools } from '../src/css.ts';
+import { decodeTools, DEFAULTS, encodeTools, LIMITS, partColours, PARTS, PATTERNS, patternColours, readTools, SCALES, PRESETS, shadow, SHADOWS, SHAPES, shapeSvg, sizeAt, spaceSteps, textSteps, toolCss, toolTailwind, type Tools } from '../src/css.ts';
 
 const palette = generatePalette('#2477F2', 'chromatic38', 5);
 
@@ -32,19 +32,19 @@ test('sizes never shrink up the scale, and phones never get the larger size', ()
 test('the CSS is complete: every variable it uses is defined, in every mode', () => {
   for (const [i, [style]] of SHADOWS.entries()) for (const [part] of PARTS) for (const hover of ['shade', 'lift', 'none'] as const) for (const dark of ['device', 'attribute'] as const) {
     const tools: Tools = { ...DEFAULTS, shadow: { ...DEFAULTS.shadow, style }, parts: { ...DEFAULTS.parts, style: part, hover }, pattern: { ...DEFAULTS.pattern, style: PATTERNS[i][0] }, shape: { ...DEFAULTS.shape, style: SHAPES[i % 3][0] }, dark };
-    for (const piece of ['shadow', 'type', 'parts', 'pattern', 'shape', 'all'] as const) {
+    for (const piece of ['shadow', 'fonts', 'type', 'parts', 'pattern', 'shape', 'motion', 'all'] as const) {
       const css = toolCss(piece, tools, palette), root = css.slice(0, css.indexOf('}'));
       assert.equal(css.split('{').length, css.split('}').length);
       assert.doesNotMatch(css, /NaN|undefined|null/);
       for (const [, name] of css.matchAll(/var\((--[\w-]+)\)/g)) assert.ok(root.includes(`${name}:`), `${piece} uses ${name}`);
-      if (piece !== 'type' && piece !== 'shape') assert.ok(css.includes(dark === 'device' ? 'prefers-color-scheme: dark' : '[data-theme="dark"]'));
+      if (!['type', 'fonts', 'motion'].includes(piece) && piece !== 'shape') assert.ok(css.includes(dark === 'device' ? 'prefers-color-scheme: dark' : '[data-theme="dark"]'));
     }
   }
 });
 
 test('damaged settings fall back one by one', () => {
   for (const bad of [null, '', '{', '[]', '7', 'null', '{"shadow":5,"type":null}']) assert.deepEqual(readTools(bad), DEFAULTS);
-  const mine: Tools = { shadow: { style: 'glow', depth: 30, strength: 80, angle: -45 }, type: { style: 'compact', size: 15, ratio: 1.3, room: 1.2 }, parts: { style: 'soft', corner: 0, line: 2, ring: 4, hover: 'lift' }, pattern: { style: 'grid', gap: 40, thick: 10, turn: 0, strength: 30, colour: 2 }, shape: { style: 'layers', bends: 4, swing: 80, tall: 90, seed: 123, colour: 1 }, dark: 'attribute' };
+  const mine: Tools = { shadow: { style: 'glow', depth: 30, strength: 80, angle: -45 }, type: { style: 'compact', size: 15, ratio: 1.3, room: 1.2 }, parts: { style: 'soft', corner: 0, line: 2, ring: 4, hover: 'lift' }, pattern: { style: 'grid', gap: 40, thick: 10, turn: 0, strength: 30, colour: 2 }, shape: { style: 'layers', bends: 4, swing: 80, tall: 90, seed: 123, colour: 1 }, fonts: { heading: 'playfair', body: 'inter' }, motion: { style: 'bouncy', speed: 400, travel: 30, bounce: 80, stagger: 0 }, dark: 'attribute' };
   assert.deepEqual(readTools(JSON.stringify(mine)), mine);
   // A link carries every setting. A damaged or shortened one falls back the same way, and a palette link has none.
   const link = (tools: string) => decodeTools(`?v=2&base=2477F2&tools=${tools}`);
@@ -53,7 +53,7 @@ test('damaged settings fall back one by one', () => {
   assert.equal(decodeTools('?v=2&base=2477F2'), null);
   for (const bad of ['x', '____', '<b>_1e9_%zz', '9'.repeat(5000)]) assert.deepEqual(link(bad), DEFAULTS);
   assert.deepEqual(link(encodeTools(mine).split('_').slice(0, 5).join('_')), { ...DEFAULTS, dark: mine.dark, shadow: mine.shadow });
-  assert.equal(encodeTools(DEFAULTS), 'device_soft_18_55_0_comfortable_16_1.22_1_solid_10_1_3_shade_stripes_24_50_45_20_0_blob_6_50_140_7_0'); // changing the order breaks shared links
+  assert.equal(encodeTools(DEFAULTS), 'device_soft_18_55_0_comfortable_16_1.22_1_solid_10_1_3_shade_stripes_24_50_45_20_0_blob_6_50_140_7_0_system_system_swift_220_16_50_60'); // changing the order breaks shared links
   assert.equal(readTools(JSON.stringify({ ...mine, shadow: { ...mine.shadow, depth: 9999, style: 'x}body{' } })).shadow.depth, DEFAULTS.shadow.depth);
 });
 
@@ -77,4 +77,14 @@ test('patterns and shapes work with a smaller palette, and full strength is the 
   const small = palette.slice(0, 3), pattern = { ...DEFAULTS.pattern, colour: 7, strength: 100 };
   assert.equal(patternColours(pattern, small, 'dark')['pattern-ink'], small[1].hex);
   assert.ok(toolCss('shape', { ...DEFAULTS, shape: { ...DEFAULTS.shape, colour: 7 } }, small).includes(small[1].hex));
+});
+
+test('the Tailwind version loads once, has both modes, and every name it uses exists', () => {
+  for (const dark of ['device', 'attribute'] as const) for (const piece of ['shadow', 'fonts', 'type', 'parts', 'pattern', 'shape', 'motion', 'all'] as const) {
+    const css = toolTailwind(piece, { ...DEFAULTS, dark, fonts: { heading: 'fraunces', body: 'inter' } }, generatePalette('#2477F2', 'chromatic38', 4));
+    assert.equal(css.match(/@import "tailwindcss";/g)?.length, 1); assert.doesNotMatch(css, /undefined|NaN/);
+    assert.equal(css.match(/{/g)?.length, css.match(/}/g)?.length, piece);
+    for (const [, name] of css.matchAll(/var\((--[\w-]+)\)/g)) assert.ok(css.includes(`${name}: `), `${piece} ${name}`);
+    if (piece === 'shadow') assert.match(css, dark === 'device' ? /prefers-color-scheme: dark/ : /\[data-theme="dark"\] {\n {2}--elevation/);
+  }
 });

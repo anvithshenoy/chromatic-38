@@ -213,6 +213,9 @@ dd{margin-top:.35rem;color:var(--muted);max-width:60ch}
 .library-meta>div{min-width:0}
 .library-meta h3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .library-card>.underline-link{margin-left:1.1rem}
+.library-name{width:100%;min-width:0;padding:.1rem .3rem;margin-left:-.3rem;border:1px solid transparent;border-radius:.35rem;background:none;font:inherit;letter-spacing:inherit;text-overflow:ellipsis}
+.library-meta h3:has(input){overflow:visible}
+.library-name:hover{border-color:var(--line-strong)}
 .empty-state{display:flex;flex-direction:column;align-items:center;gap:.6rem;padding:4rem 1.5rem;border:1px dashed var(--line-strong);border-radius:1rem;text-align:center;color:var(--muted)}
 .empty-state h2{font-size:1.25rem;color:var(--fg)}
 .empty-state .button{margin-top:.9rem}
@@ -442,6 +445,8 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 
 /* Tools */
 :is(.tools .panel-heading,.method dd) a{color:var(--fg)}
+/* Its menus open over the section bar, which sticks. */
+.tool-bar:has([aria-expanded=true]){position:relative;z-index:7}
 .tool-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:1rem}
 .tool-jump{position:sticky;top:4.75rem;z-index:6;margin-top:2rem;background:var(--surface)}
 .tool-jump a{flex:none;display:grid;place-items:center;min-height:2.5rem;padding:0 .9rem;border-radius:.5rem;font-size:.875rem;font-weight:500;text-decoration:none;color:var(--muted)}
@@ -482,6 +487,16 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .parts-stage dl{display:grid;gap:1.1rem}
 .parts-stage dl>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}
 .parts-stage dt{font-size:.875rem}
+.font-stage{display:grid;justify-items:start;align-content:center;gap:1rem;min-height:20rem;padding:clamp(1.25rem,4vw,3rem)}
+.font-stage h3{font-size:clamp(2rem,4.4vw,3.25rem);line-height:1.1;letter-spacing:-.02em;text-wrap:balance}
+.font-stage p{max-width:34rem}
+.pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:.75rem}
+.pairs button{display:grid;align-content:start;gap:.4rem;padding:1rem;border:1px solid var(--line-strong);border-radius:.75rem;background:var(--surface);text-align:left;font-size:.875rem;line-height:1.45}
+.pairs button:hover{border-color:var(--fg)}
+.pairs button[aria-pressed=true]{outline:2px solid var(--primary);outline-offset:-1px;border-color:var(--primary)}
+.pairs strong{font-size:1.75rem;line-height:1.2}
+.pair-name{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.25rem .5rem;font-weight:600}
+.pair-name em{font-style:normal;font-weight:500;color:var(--muted)}
 .inks{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
 .inks .field-label{margin:0 .4rem 0 0}
 .pattern-stage{display:grid;align-content:end;gap:.5rem;min-height:24rem;padding:clamp(1.25rem,4vw,3rem);border-radius:inherit}
@@ -492,6 +507,11 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .shape-stage[data-wavy]{place-items:end stretch;grid-template-rows:1fr auto;padding:0}
 .shape-stage[data-wavy]>div:first-child{display:grid;gap:.5rem;align-self:center;padding:2rem clamp(1.25rem,4vw,3rem)}
 .shape-stage[data-wavy] .ui-shape{width:100%}
+.poster-grid{display:grid;grid-template-columns:minmax(0,20rem) minmax(0,1fr);gap:clamp(1.5rem,4vw,4rem);align-items:start}
+.poster-words{display:grid;gap:1.25rem}
+.poster-words .field{margin:0}
+.poster-words .input input{font-family:inherit}
+.motion-stage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;gap:1rem;min-height:18rem;padding:clamp(1.25rem,4vw,3rem);overflow:hidden}
 .page-stage{display:block;width:100%;height:min(44rem,80svh);border:1px solid var(--line-strong);border-radius:.75rem;background:var(--bg)}
 .page-stage[data-phone]{max-width:360px;margin-inline:auto}
 .tool-take{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:.5rem 1.25rem}
@@ -574,6 +594,9 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 }
 @media(max-width:700px){
   .tool{margin-top:2.75rem;padding-top:2.75rem}
+  .pairs{grid-template-columns:1fr 1fr;gap:.6rem}
+  .pairs button{padding:.75rem;font-size:.8125rem}
+  .pairs strong{font-size:1.2rem}
   .tool-jump{margin-inline:auto}
   .tool-jump a{padding:0 .42rem}
   .shadow-stage{min-height:17rem;padding:3rem 1.25rem;gap:.9rem}
@@ -588,6 +611,9 @@ main{position:relative;isolation:isolate;overflow-x:clip}
   .personality .dna{width:72px;height:72px}
   .ramp .mono{display:none}
   .lab-end{margin-left:0;width:100%}
+  .poster-grid{grid-template-columns:minmax(0,1fr)}
+  .poster-grid .artwork-frame{order:-1}
+  .motion-stage{grid-template-columns:minmax(0,1fr);gap:.75rem}
   .lab-end .field{flex:1 1 100%;width:auto}
   .check .segmented{max-width:100%}
   .gradient-lab{margin-top:3rem;padding-top:2.5rem}

@@ -52,7 +52,7 @@ test('photo, wheel, locks, going back, and art work in a browser', { timeout: 60
   for (const style of ['Tiles', 'Ridges', 'Spray']) { await page.getByRole('button', { name: style, exact: true }).click(); assert.ok(await shades() > 2, style); }
   await page.getByRole('button', { name: 'Add a stop' }).click();
   await page.locator('.gradient-bar button').last().press('Delete');
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download' }).click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('.artwork').getByRole('button', { name: 'Download' }).click()]);
   assert.match(file.suggestedFilename(), /^chromatic-38-spray-\d+\.png$/);
   assert.deepEqual(errors, []);
 });

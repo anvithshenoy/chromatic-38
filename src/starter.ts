@@ -1,13 +1,14 @@
 import { inkAt, toolCss, type Mode, type Tools } from './css.ts';
 import { inkOn, type Swatch } from './colorEngine.ts';
 
-const safe=(text:string)=>text.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
-/** A small finished web page in one file, using everything from the Tools page. `show` fixes it to one mode, for the preview. */
-export function starterPage(tools:Tools,palette:readonly Swatch[],{name,link,show}:{name:string;link:string;show?:Mode}){
+export const safe=(text:string)=>text.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+export const originNote=(link:string)=>`<!-- Made with Chromatic 38. Open this link to change the colours or settings:
+     ${link.replace(/--+|[<>]/g,'')} -->`;
+/** A small finished web page in one file, using everything from the Tools page. `faces` holds its fonts, as @font-face rules with the files inside. `show` fixes it to one mode, for the preview. */
+export function starterPage(tools:Tools,palette:readonly Swatch[],{name,link,faces='',show}:{name:string;link:string;faces?:string;show?:Mode}){
   const wavy=tools.shape.style!=='blob',own=show?{...tools,dark:'attribute' as const}:tools,button=own.dark==='attribute'&&!show,shape='<div class="ui-shape" aria-hidden="true"></div>';
   return `<!doctype html>
-<!-- Made with Chromatic 38. Open this link to change the colours or settings:
-     ${link.replace(/--+|[<>]/g,'')} -->
+${originNote(link)}
 <html lang="en"${show?` data-theme="${show}"`:''}>
 <head>
 <meta charset="utf-8">
@@ -19,14 +20,16 @@ export function starterPage(tools:Tools,palette:readonly Swatch[],{name,link,sho
   let theme; try { theme = localStorage.getItem('theme') } catch {}
   document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 </script>`:''}
-<style>
+<style>${faces?`
+/* Fonts, built into this file. They cover Western European letters. */
+${faces}`:''}
 /* 1. Colours, sizes and components (${safe(name)}) */
-${toolCss('all',own,palette)}
+${toolCss('all',own,palette,false)}
 /* 2. This page */
 :root { color-scheme: ${own.dark==='attribute'?'light':'light dark'}; --color-on-shape: ${inkOn(inkAt(palette,tools.shape.colour))}; }
 [data-theme="dark"] { color-scheme: dark; }
 *, ::before, ::after { box-sizing: border-box; }
-body { margin: 0; background: var(--color-background); color: var(--color-text); font: var(--text-base)/var(--leading-base) system-ui, sans-serif; }
+body { margin: 0; background: var(--color-background); color: var(--color-text); font-size: var(--text-base); line-height: var(--leading-base); }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: var(--text-4xl); line-height: var(--leading-4xl); letter-spacing: -0.03em; text-wrap: balance; overflow-wrap: break-word; }
 h2 { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: -0.02em; text-wrap: balance; }
@@ -60,9 +63,9 @@ a:focus-visible { outline: ${tools.parts.ring}px solid var(--color-focus); outli
 <main>
   <div class="wrap hero">
     <div>
-      <h1>Say what you do in one line</h1>
-      <p class="lede">Then say who it is for. Two short sentences are plenty, because most people only read the first one.</p>
-      <a class="ui-button" href="#contact">Get in touch</a>
+      <h1 class="ui-enter">Say what you do in one line</h1>
+      <p class="lede ui-enter" style="--order: 1">Then say who it is for. Two short sentences are plenty, because most people only read the first one.</p>
+      <p class="ui-enter" style="--order: 2"><a class="ui-button" href="#contact">Get in touch</a></p>
     </div>${wavy?'':`
     ${shape}`}
   </div>${wavy?`

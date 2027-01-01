@@ -11,7 +11,7 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - A hue wheel to bend the palette by hand, with HEX, RGB, HSL, HSV and OKLCH values and a tint scale.
 - Each palette gets a name, a character and a fingerprint, worked out from its colours alone.
 - Contrast for every pairing, with the reason and a fix, and a view of the palette with colour vision deficiencies.
-- Art page: three kinds of generated artwork (up to 3840 × 2160) and a gradient editor with CSS and image export.
+- Art page: three kinds of generated artwork (up to 3840 × 2160), a gradient editor with CSS and image export, and a poster maker that uses your fonts, pattern and shape.
 - Save palettes locally; reopen or delete them.
 - Export CSS variables and JSON.
 - Live website scanner (server-side Chromium), plus a clearly labelled sample-data preview.
@@ -23,7 +23,7 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - The palette is kept in the address, so a link or a reload brings it back, with locked colours and the painted sample site. Older links, which have no `v=2`, keep the colours they were shared with.
 - Exports: CSS, CSS for light and dark, SCSS, Tailwind v4, shadcn/ui, Figma design tokens, SwiftUI, Android XML and JSON.
 - Compare two saved palettes, see the colours they share, and open a mix of both.
-- Tools (`/tools`): shadows, a fluid text and spacing scale, component styles, background patterns, and blob and wave shapes in the palette's colours. Shapes also copy as SVG. Copy link shares the palette with these settings (`tools=` in the address). The starter page is a finished one-file web page that uses all of it. Each has a few modes, previews in light and dark, and copies as CSS with both.
+- Tools (`/tools`): shadows, font pairs that suit the palette's mood, a fluid text and spacing scale, component styles, background patterns, and blob and wave shapes in the palette's colours. Shapes also copy as SVG. Copy link shares the palette with these settings (`tools=` in the address). Motion sets how things arrive, with a plain fade for people who ask for less movement. Everything copies as plain CSS or for Tailwind 4. Two one-file downloads use all of it: a finished starter page and a brand sheet to print. Save setup keeps the palette and these settings in the library. Each has a few modes, previews in light and dark, and copies as CSS with both.
 - Tooltips on controls, by pointer, keyboard or touch.
 - Recoloured previews can be compared with the original, and warn about text that became hard to read, with a colour that fixes it.
 - Spray tools: four nozzles (one throws drops), mixing with paint already there, spraying behind the words, undo and redo (Ctrl+Z, Ctrl+Shift+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
@@ -98,7 +98,11 @@ src/
   Art.tsx, art.ts  Artwork and gradients
   Compare.tsx      Two saved palettes side by side
   Tools.tsx, css.ts  Shadows, sizes, components, patterns and shapes, as CSS
+  pairs.ts         Fonts, pairs, and whether two fonts get along
   starter.ts       The starter page, as one HTML file
+  sheet.ts         The brand sheet, as one HTML file
+  fontFiles.ts     Font files for the page, or built into a download
+  poster.ts        Posters
   Tip.tsx          Tooltips (`data-tip`) and help buttons
   wall.ts          Saves the wall as an image
   sound.ts         Hiss and rattle
@@ -107,7 +111,7 @@ src/
   Controls.tsx     Custom select and colour picker
   models/          Spray can (Poly Haven, CC0; see CREDITS.txt)
   Sampler.tsx      Sample website preview
-  fonts/           Instrument Sans and Sedgwick Ave Display (OFL), self-hosted
+  fonts/           Twelve fonts (OFL), self-hosted. The site itself uses Instrument Sans and Sedgwick Ave Display
   colorEngine.ts   Pure colour conversions and harmony algorithms
   style.css        Responsive visual system
   main.tsx         React entry point
