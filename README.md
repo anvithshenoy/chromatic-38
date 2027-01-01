@@ -122,4 +122,6 @@ AGENT_BUILD_SPEC.md  Full build specification for coding agents
 
 ## Colour model note
 
+The 38% rule comes from [a reel by @designwithbr](https://www.instagram.com/reel/DhkqEjlI1SG/), who takes the number from the golden ratio.
+
 Chromatic 38 uses HSL for the implementation's saturation and tonal variants. The reel's terms "saturation" and "brightness" can refer to different channels in HSL and HSV; the exact reference output therefore needs to be validated against the creator's intended colour-space interpretation before treating it as a strict reproduction.

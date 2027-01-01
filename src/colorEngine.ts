@@ -3,7 +3,7 @@ export type Harmony = 'chromatic38' | 'monochromatic' | 'complementary' | 'analo
 export type Swatch = { role: string; hex: string; locked?: boolean };
 
 export const HARMONIES: { id: Harmony; name: string; description: string }[] = [
-  { id: 'chromatic38', name: 'Chromatic 38', description: 'Our own rule: hue, saturation and brightness each move by 38%.' },
+  { id: 'chromatic38', name: 'Chromatic 38', description: 'The accent sits 38% of the way round the colour wheel. The light colour keeps 38% of the saturation, and the dark one keeps 38% of the lightness.' },
   { id: 'monochromatic', name: 'Monochromatic', description: 'One hue, from pale to very dark.' },
   { id: 'complementary', name: 'Complementary', description: 'Two hues from opposite sides of the wheel. They clash a little, which is the point.' },
   { id: 'analogous', name: 'Analogous', description: 'Hues that sit next to each other on the wheel. Hard to get wrong.' },

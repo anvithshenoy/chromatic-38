@@ -148,7 +148,7 @@ export default function App(){
         <Wheel palette={palette} onBase={applyBase} onLock={lock} onCopy={copy}/></div></section>
       <Sampler palette={palette} placed={placed} onPlace={setPlaced} scanned={scanResult?.colors}/>
       <CheckSection palette={palette} onLock={(i,hex)=>{if(i===0)applyBase(hex);else lock(i,hex);toast.success('Colour fixed and locked')}}/>
-      <section className="method"><div className="wrap method-grid"><div><h2>{tag("Good palettes aren't guesswork",2)}</h2><p className="lede">Harmony rules describe relationships between hues. Start there, then trust your eye and check the contrast.</p></div><dl>{HARMONIES.map((h,i)=><div key={h.id}><dt>{tag(h.name,i)}</dt><dd>{h.description}</dd></div>)}</dl></div></section>
+      <section className="method"><div className="wrap method-grid"><div><h2>{tag("Good palettes aren't guesswork",2)}</h2><p className="lede">Harmony rules describe relationships between hues. Start there, then trust your eye and check the contrast.</p></div><dl>{HARMONIES.map((h,i)=><div key={h.id}><dt>{tag(h.name,i)}</dt><dd>{h.description}{h.id==='chromatic38'&&<> The idea comes from <a href="https://www.instagram.com/reel/DhkqEjlI1SG/" target="_blank" rel="noreferrer">a reel by @designwithbr</a>.</>}</dd></div>)}</dl></div></section>
       </Curtain>
       </>}/>
       <Route path="/art" element={<Guard fallback={<div className="wrap panel"><p>This page could not be loaded. Reload to try again.</p></div>}><Suspense fallback={<div className="wrap panel art-wait"/>}><Art palette={palette} onRandom={generateRandom}/></Suspense></Guard>}/>

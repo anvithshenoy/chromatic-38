@@ -441,7 +441,7 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .select:disabled{pointer-events:none} /* so the wrapper can show why */
 
 /* Tools */
-.tools .panel-heading a{color:var(--fg)}
+:is(.tools .panel-heading,.method dd) a{color:var(--fg)}
 .tool-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:1rem}
 .tool-jump{position:sticky;top:4.75rem;z-index:6;margin-top:2rem;background:var(--surface)}
 .tool-jump a{flex:none;display:grid;place-items:center;min-height:2.5rem;padding:0 .9rem;border-radius:.5rem;font-size:.875rem;font-weight:500;text-decoration:none;color:var(--muted)}
