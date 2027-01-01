@@ -25,12 +25,16 @@ You need:
 3. Open the project menu at the top, choose **New project**, name it and create it.
 4. Copy the **project ID**. It can differ from the name, for example `my-scanner-471203`.
 
-## 2. Set a budget alert
+## 2. Set a budget
 
-1. Open **Billing**, then **Budgets & alerts**.
-2. Create a budget with a small amount, such as 1.
+Open **Billing**, then **Budgets & alerts**, then **Create budget**. Google offers two kinds:
 
-This sends you an email. It does **not** stop spending.
+- **Alerts only** sends you an email and never stops anything.
+- **Spend cap enforcement** pauses the scanner when the amount is reached, until the next month or until you lift it. It is not instant, so the bill can go a little over.
+
+For a spend cap, choose this project and Cloud Run, and set the amount to about **10 US dollars** in your account's currency. **Never set it to 0.** Google counts the cap at list price, before credits, so even free use can reach it. The whole free allowance is worth about 5 dollars at list price.
+
+See Google's page on [spend caps](https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps).
 
 ## 3. Publish the scanner
 
@@ -93,6 +97,7 @@ To remove everything, including stored builds, delete the project in Google Clou
 |---|---|
 | A message about billing | Open **Billing** and link the project to your billing account, then run the script again. |
 | `PERMISSION_DENIED` or "project not found" | Check that you used the project ID, not the name, and are signed in to the right account. |
+| Scanning worked, then every scan fails with error 500 or 503 | Google may have paused it. Look for "Billing disabled" in the log. If a spend cap was reached, open the budget, choose **Lift spend cap**, then raise the amount. It can take up to an hour to recover. Publishing again does not help. |
 | The build fails at first | New permissions can take a few minutes. The script tries twice; you can safely run it again. |
 | "the test scan failed" | Run the log command the script prints, and read the last lines. |
 | The site still says scanning is not switched on | Check that `vercel.json` has the `/api` line first and that Vercel has published the change. |
