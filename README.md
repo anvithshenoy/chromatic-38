@@ -23,6 +23,8 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - The palette is kept in the address, so a link or a reload brings it back, with locked colours and the painted sample site. Older links, which have no `v=2`, keep the colours they were shared with.
 - Exports: CSS, CSS for light and dark, SCSS, Tailwind v4, shadcn/ui, Figma design tokens, SwiftUI, Android XML and JSON.
 - Compare two saved palettes, see the colours they share, and open a mix of both.
+- Tools (`/tools`): shadows, a fluid text and spacing scale, and component styles in the palette's colours. Each has a few modes, previews in light and dark, and copies as CSS with both.
+- Tooltips on controls, by pointer, keyboard or touch.
 - Recoloured previews can be compared with the original, and warn about text that became hard to read, with a colour that fixes it.
 - Spray tools: four nozzles (one throws drops), mixing with paint already there, spraying behind the words, undo and redo (Ctrl+Z, Ctrl+Shift+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
 - Light and dark themes that take their colours from the current palette, with contrast kept to WCAG AA.
@@ -95,6 +97,8 @@ src/
   Check.tsx        Contrast matrix and colour vision
   Art.tsx, art.ts  Artwork and gradients
   Compare.tsx      Two saved palettes side by side
+  Tools.tsx, css.ts  Shadows, sizes and components, as CSS
+  Tip.tsx          Tooltips (`data-tip`) and help buttons
   wall.ts          Saves the wall as an image
   sound.ts         Hiss and rattle
   paint.ts         Paint strokes, drips and the places the can sprays by itself
@@ -117,4 +121,4 @@ AGENT_BUILD_SPEC.md  Full build specification for coding agents
 
 ## Colour model note
 
-Chromatic 38 uses HSL for the implementation's saturation and tonal variants. The reel's terms “saturation” and “brightness” can refer to different channels in HSL and HSV; the exact reference output therefore needs to be validated against the creator's intended colour-space interpretation before treating it as a strict reproduction.
+Chromatic 38 uses HSL for the implementation's saturation and tonal variants. The reel's terms "saturation" and "brightness" can refer to different channels in HSL and HSV; the exact reference output therefore needs to be validated against the creator's intended colour-space interpretation before treating it as a strict reproduction.

@@ -81,7 +81,7 @@ export default function Stage({palette,held,onTake}:{palette:Swatch[];held:numbe
       const size3d=lerp(lerp(fit,Math.min(h*.95/(2.2*PX),w*.55/(.75*PX)),push),(phone?.4:.7)*h/(3.1*PX),apart),look=lerp(lerp(1.02,1.3,push),1.42,apart);
       const lead=cans.findIndex(c=>c.shown),hero3d=cans[lead];
       camera.position.set(0,look*size3d+lerp(1.08*fit,.3,push),DISTANCE);camera.lookAt(0,look*size3d,0);
-      camera.setViewOffset(w,h,w/2-lerp(wide.x,w/2,push),h/2-lerp(wide.y,lerp(h*.5,h*(phone?.32:.52),apart),push),w,h);
+      camera.setViewOffset(w,h,w/2-lerp(wide.x,w/2,push),h/2-lerp(wide.y,lerp(h*.5,h*(phone?.32:.52),apart),push),w,el.clientHeight);
       hero.style.setProperty('--mx',String(yaw.get()/TILT));hero.style.setProperty('--my',String(pitch.get()/TILT));
       rig.scale.setScalar(size3d);rig.rotation.set(pitch.get(),yaw.get(),0);
       key.position.set(-2.6+yaw.get()*9,5.6,5.2-pitch.get()*5);
@@ -119,7 +119,7 @@ export default function Stage({palette,held,onTake}:{palette:Swatch[];held:numbe
       [[-.033,.205+apart*.079,0],[.009,.186+apart*.022,0],[apart*.058+.026,.103,apart*.03+.02],[-.033,.06,0]].forEach(([x,y,z],i)=>{
         // Measured on the can without its own turn, so the captions hold still.
         spot3d.set(x,y,z).multiplyScalar(CAN_SCALE);spot3d.add(can.bodies[0].position);rig.localToWorld(spot3d).project(camera);
-        parts[i]?.style.setProperty('--x',`${(spot3d.x+1)/2*w}px`);parts[i]?.style.setProperty('--y',`${(1-spot3d.y)/2*h}px`);
+        parts[i]?.style.setProperty('--x',`${(spot3d.x+1)/2*w}px`);parts[i]?.style.setProperty('--y',`${(1-spot3d.y)/2*el.clientHeight}px`);
       });
     };
     const moving=()=>pitch.isAnimating()||yaw.isAnimating()||cans.some(c=>c.open.isAnimating()||c.turn.isAnimating());
@@ -129,7 +129,7 @@ export default function Stage({palette,held,onTake}:{palette:Swatch[];held:numbe
     const size=()=>{renderer.setPixelRatio(Math.min(devicePixelRatio,2)*quality);renderer.setSize(el.clientWidth,el.clientHeight,false)};
     // Centres the cans in the space the headline and controls leave free.
     const frameUp=()=>{
-      w=el.clientWidth;h=el.clientHeight;
+      w=el.clientWidth;h=el.parentElement!.offsetHeight; // the canvas is taller: it carries on below the scene, behind Safari's toolbar
       // Offsets rather than client rects: those would include the scroll camera's own transforms.
       const box=(q:string)=>{const at=hero.querySelector<HTMLElement>(q)!;let top=0,left=0;for(let n:HTMLElement|null=at;n&&n!==hero;n=n.offsetParent as HTMLElement|null){top+=n.offsetTop;left+=n.offsetLeft}return {top,right:left+at.offsetWidth,height:at.offsetHeight}};
       const roomy=w>1000||w/h>1.15,title=box('h1'),left=roomy?box('.hero-copy p').right+44:16,right=w-(roomy?32:16),top=title.top+title.height*(roomy?.6:.74),bottom=roomy?box('.hero-foot').top:box('.hero-copy').top-8;

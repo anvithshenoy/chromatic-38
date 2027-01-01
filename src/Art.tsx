@@ -1,26 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { motion } from 'motion/react';
 import { Copy, Download, Plus, Shuffle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ColourPicker, Select } from './Controls';
+import { ColourPicker, Select, Tabs } from './Controls';
 import { Tag } from './Spray';
 import { Dna } from './Wheel';
 import { drawArt, type Style } from './art';
 import { describePalette, gradientCss, mix, type Gradient, type Swatch } from './colorEngine';
 
-const STYLES:readonly (readonly [Style,string])[]=[['spray','Spray'],['tiles','Tiles'],['ridges','Ridges']];
+const STYLES:readonly (readonly [Style,string,string])[]=[['spray','Spray','Loose bursts of paint with drips.'],['tiles','Tiles','A grid of simple cut shapes.'],['ridges','Ridges','Layered hills, light at the back.']];
 const SIZES=[{value:'desktop',label:'Desktop, 3840 × 2160',w:3840,h:2160},{value:'phone',label:'Phone, 1290 × 2796',w:1290,h:2796},{value:'square',label:'Square, 2048 × 2048',w:2048,h:2048}] as const;
-const TYPES=[['linear','Linear'],['radial','Radial'],['conic','Conic']] as const;
+const TYPES=[['linear','Linear','Colours run in a straight line.'],['radial','Radial','Colours spread out from the middle.'],['conic','Conic','Colours sweep round like a clock hand.']] as const;
 
 function save(canvas:HTMLCanvasElement,name:string){
   canvas.toBlob(blob=>{
     if(!blob){toast.error('The image could not be made. Try a smaller size.');return}
     const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast.success('Image saved');
   },'image/png');
-}
-function Tabs<T extends string>({id,label,options,value,onChange}:{id:string;label:string;options:readonly (readonly [T,string])[];value:T;onChange:(v:T)=>void}){
-  return <div className="segmented" role="group" aria-label={label}>{options.map(([key,text])=><button key={key} aria-pressed={key===value} onClick={()=>onChange(key)}>{key===value&&<motion.span className="segment-mark" layoutId={id} transition={{type:'spring',duration:.5,bounce:.12}}/>}<span>{text}</span></button>)}</div>;
 }
 
 function Artwork({colors}:{colors:string[]}){
@@ -32,7 +28,7 @@ function Artwork({colors}:{colors:string[]}){
   },[key,style,seed,w,h]);
   const download=()=>{const full=document.createElement('canvas');full.width=w;full.height=h;const c=full.getContext('2d');if(!c){toast.error('The image could not be made. Try a smaller size.');return}drawArt(c,w,h,colors,style,seed);save(full,`chromatic-38-${style}-${seed}.png`)};
   return <section className="artwork"><div className="artwork-frame" data-size={size}><canvas ref={canvas} role="img" aria-label={`Generated ${style} artwork in ${colors.join(', ')}`}/></div>
-    <div className="lab-bar"><Tabs id="style-mark" label="Artwork style" options={STYLES} value={style} onChange={setStyle}/><button className="button" onClick={()=>setSeed(Math.floor(Math.random()*1e6))}><Shuffle size={15}/> Another one</button><div className="lab-end"><Select label="Image size" value={size} options={SIZES} onChange={setSize}/><button className="button primary" onClick={download}><Download size={15}/> Download</button></div></div></section>;
+    <div className="lab-bar"><Tabs id="style-mark" label="Artwork style" options={STYLES} value={style} onChange={setStyle}/><button className="button" data-tip="Draw a new picture with the same style and colours" onClick={()=>setSeed(Math.floor(Math.random()*1e6))}><Shuffle size={15}/> Another one</button><div className="lab-end"><Select label="Image size" value={size} options={SIZES} onChange={setSize}/><button className="button primary" onClick={download}><Download size={15}/> Download</button></div></div></section>;
 }
 
 /** A stop holds a place in the palette, so it follows the palette, or a colour of its own. */
@@ -74,7 +70,7 @@ function GradientLab({colors}:{colors:string[]}){
         onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);setChosen(m.id)}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))change(m.id,{at:place(e)})}}
         onKeyDown={e=>{const k=e.shiftKey?10:1,by={ArrowLeft:-k,ArrowDown:-k,ArrowRight:k,ArrowUp:k}[e.key];if(by){e.preventDefault();change(m.id,{at:Math.min(100,Math.max(0,m.at+by))})}else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();remove(m.id)}}}/>)}</div>
     <div className="lab-bar">
-      <div className="stop-tools"><span className="field-label">This stop</span><ColourPicker value={hexOf(own)} onChange={hex=>change(own.id,{colour:hex})} label="Stop colour"/>{colors.map((hex,i)=><button key={i} className="chip" style={{background:hex}} aria-pressed={own.colour===i} aria-label={`Use ${hex}`} onClick={()=>change(own.id,{colour:i})}/>)}<button className="icon-button" aria-label="Add a stop" title="Add a stop" onClick={()=>add(widest())}><Plus size={16}/></button><button className="icon-button" aria-label="Remove this stop" title="Remove this stop (Delete)" onClick={()=>remove(own.id)}><Trash2 size={15}/></button></div>
+      <div className="stop-tools"><span className="field-label">This stop</span><ColourPicker value={hexOf(own)} onChange={hex=>change(own.id,{colour:hex})} label="Stop colour"/>{colors.map((hex,i)=><button key={i} className="chip" style={{background:hex}} aria-pressed={own.colour===i} aria-label={`Use ${hex}`} onClick={()=>change(own.id,{colour:i})}/>)}<button className="icon-button" aria-label="Add a stop" data-tip="Add a colour in the widest gap" onClick={()=>add(widest())}><Plus size={16}/></button><button className="icon-button" aria-label="Remove this stop" data-tip="Remove the chosen colour (Delete)" onClick={()=>remove(own.id)}><Trash2 size={15}/></button></div>
       {type!=='radial'&&<label className="slide">Angle <span className="mono">{Math.round(angle)}°</span><input type="range" min={0} max={359} value={Math.round(angle)} onChange={e=>setAngle(Number(e.target.value))}/></label>}
     </div>
     <div className="lab-bar"><div className="presets" role="group" aria-label="Start from"><button className="button" onClick={()=>preset(spread(all))}>Whole palette</button><button className="button" onClick={()=>preset(spread(all.slice(0,2)))}>Two colours</button><button className="button" onClick={()=>preset(spread([...all.slice(0,3),...all.slice(0,2).reverse()]))}>There and back</button><button className="button" onClick={()=>preset(all.slice(0,5).flatMap((colour,i,l)=>[{id:ids++,colour,at:i/l.length*100},{id:ids++,colour,at:(i+1)/l.length*100}]))}>Hard bands</button></div>
@@ -86,8 +82,8 @@ function GradientLab({colors}:{colors:string[]}){
 export default function Art({palette,onRandom}:{palette:Swatch[];onRandom:()=>void}){
   const colors=palette.map(c=>c.hex);
   return <div className="wrap panel art">
-    <div className="panel-heading"><div><h1><Tag colour={colors[0]} index={0}>Make something with it</Tag></h1><p>Artwork and gradients in your palette, ready for a wallpaper, a cover or a background.</p></div>
-      <div className="art-palette"><Dna colors={colors} size={52}/><div><strong>{describePalette(colors).name}</strong><Link className="underline-link" to="/#studio">Change the palette</Link></div><button className="icon-button outlined" onClick={onRandom} aria-label="Random palette" title="Random palette (Space)"><Shuffle size={16}/></button></div></div>
+    <div className="panel-heading"><div><h1><Tag colour={colors[0]} index={0}>Make something with it</Tag></h1><p>Artwork and gradients in your palette. They make decent wallpapers.</p></div>
+      <div className="art-palette"><Dna colors={colors} size={52}/><div><strong>{describePalette(colors).name}</strong><Link className="underline-link" to="/#studio">Change the palette</Link></div><button className="icon-button outlined" onClick={onRandom} aria-label="Random palette" data-tip="Try a random base colour (Space)"><Shuffle size={16}/></button></div></div>
     <Artwork colors={colors}/><GradientLab colors={colors}/>
   </div>;
 }

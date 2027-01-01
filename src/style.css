@@ -95,13 +95,14 @@ input[role=switch]:checked::after{translate:1rem 0}
 .count{font:.75rem var(--mono)}
 
 /* Hero: pinned while the curtain slides over it.
-   Sized for the largest window, so the scene carries on behind Safari's toolbar; --toolbar keeps words and buttons clear of it. */
-:root{--toolbar:max(100lvh - 100svh,env(safe-area-inset-bottom,0px))}
+   Sized for the largest window, so the scene carries on behind Safari's toolbar; --toolbar keeps words and buttons clear of it.
+   --spill makes the pinned box taller than the screen: iOS 26 Safari paints a flat strip behind its toolbar for any pinned box within 5% of the screen's height. */
+:root{--toolbar:max(100lvh - 100svh,env(safe-area-inset-bottom,0px));--spill:20lvh}
 .hero-track{position:relative;height:370lvh;margin-top:-4.25rem}
 .hero-marker{position:absolute;inset:0 0 100lvh}
-.hero{position:sticky;top:0;height:100lvh;overflow:hidden;background:var(--bg);color:var(--fg)}
-.hero-scene{position:absolute;inset:0;background:radial-gradient(ellipse 45% 55% at 72% 55%,#262a35aa,transparent 75%),radial-gradient(circle at 38% 0,color-mix(in srgb,var(--a) 13%,transparent),transparent 38%),radial-gradient(circle at 100% 0,color-mix(in srgb,var(--b) 11%,transparent),transparent 38%)}
-.stage{position:absolute;inset:0;width:100%;height:100%;opacity:0;transition:opacity .35s}
+.hero{position:sticky;top:0;height:calc(100lvh + var(--spill));margin-bottom:calc(var(--spill)*-1);overflow:hidden;background:var(--bg);color:var(--fg)}
+.hero-scene{position:absolute;inset:0 0 var(--spill);background:radial-gradient(ellipse 45% 55% at 72% 55%,#262a35aa,transparent 75%),radial-gradient(circle at 38% 0,color-mix(in srgb,var(--a) 13%,transparent),transparent 38%),radial-gradient(circle at 100% 0,color-mix(in srgb,var(--b) 11%,transparent),transparent 38%)}
+.stage{position:absolute;inset:0;width:100%;height:calc(100% + var(--spill));opacity:0;transition:opacity .35s}
 .stage[data-ready]{opacity:1}
 .hero-inner{position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:clamp(1.25rem,4vh,3rem);height:100%;padding-block:5rem calc(1.5rem + var(--toolbar));pointer-events:none}
 .hero-title{position:absolute;inset:clamp(4.6rem,10vh,6.5rem) 0 auto;transform-origin:50% 40%;translate:calc(var(--mx,0)*-6px) calc(var(--my,0)*-4px)}
@@ -271,8 +272,8 @@ dd{margin-top:.35rem;color:var(--muted);max-width:60ch}
 .checks li{display:flex;gap:.5rem}
 .checks strong{color:var(--fg);font-variant-numeric:tabular-nums}
 
-@media(max-width:480px){.look-toggle{display:none}.top-links a{font-size:.875rem}}
-@media(max-width:360px){.topbar .look-toggle+.icon-button{display:none}} /* the footer has it too */
+@media(max-width:480px){.look-toggle,.topbar .look-toggle+.icon-button{display:none}.top-links a{font-size:.875rem}}
+@media(max-width:360px){.top-links a{font-size:.8125rem}} /* both switches are in the footer */
 /* Export row, contrast warnings, comparison and spray tools */
 .export{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-left:auto}
 .export .field{display:flex;align-items:center;gap:.6rem;margin:0}
@@ -304,7 +305,7 @@ dd{margin-top:.35rem;color:var(--muted);max-width:60ch}
 [data-look=graffiti][data-theme=dark],[data-look=graffiti] .hero{--coat:84%}
 [data-look=graffiti] .hero-scene{background:radial-gradient(circle at 38% 0,color-mix(in srgb,var(--a) 20%,transparent),transparent 45%),radial-gradient(circle at 100% 0,color-mix(in srgb,var(--b) 16%,transparent),transparent 42%)}
 /* One pool of light, falling off to the edges and into the next section */
-.hero-scene::before{content:"";position:absolute;inset:0;background:linear-gradient(transparent 62%,var(--bg)),radial-gradient(ellipse 75% 80% at 60% 48%,transparent 30%,color-mix(in srgb,var(--bg) 82%,transparent))}
+.hero-scene::before{content:"";position:absolute;inset:0 0 calc(var(--spill)*-1);background:linear-gradient(transparent 62%,var(--bg)),radial-gradient(ellipse 75% 80% at 60% 48%,transparent 30%,color-mix(in srgb,var(--bg) 82%,transparent))}
 [data-look=graffiti] :is(h1,h2,.footer-name){font-family:'Sedgwick Ave Display',var(--body);font-weight:400;letter-spacing:0;line-height:1.1}
 [data-look=graffiti] :is(h2,.panel h1){font-size:clamp(2.3rem,4.4vw,3.7rem)}
 [data-look=graffiti] .hero h1{position:relative;isolation:isolate;font-size:min(18vw,24vh);letter-spacing:0;line-height:.84}
@@ -322,6 +323,7 @@ dd{margin-top:.35rem;color:var(--muted);max-width:60ch}
 [data-look=graffiti] .sampler-light>.sprayed{inset:clamp(.6rem,2.4vw,2.2rem)}
 [data-look=graffiti] .method{background:none}
 @media (prefers-reduced-motion:no-preference){:root,.hero,.topbar{transition:--bg .5s,--fg .5s,--surface .5s,--surface-strong .5s,--primary .5s,background-color .25s}}
+[data-switching],[data-switching] :is(*,::before,::after){transition:none!important}
 
 /* Spray can: docked in the corner, or in your hand */
 .paint-layer{position:absolute;inset:0;z-index:4;width:100%;height:100%;pointer-events:none}
@@ -431,6 +433,55 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .kit-alert{padding:.6rem .8rem;border:1px solid var(--tone);border-radius:.5rem;background:var(--t-surface);color:var(--tone);font-weight:600}
 [data-template=kit] .site-card{background:var(--t-surface);border:1px solid var(--t-border)}
 
+/* Tips */
+.tip{position:fixed;z-index:50;width:max-content;max-width:min(17rem,calc(100vw - 1rem));padding:.5rem .7rem;border-radius:.5rem;background:var(--fg);color:var(--bg);font-size:.8125rem;line-height:1.4;text-wrap:pretty;pointer-events:none;animation:tip .14s var(--ease)}
+@keyframes tip{from{opacity:0;translate:0 3px}}
+.help{position:relative;display:inline-grid;place-items:center;width:1.5rem;height:1.5rem;margin-block:-.25rem;border-radius:50%;color:var(--muted);vertical-align:middle;cursor:help}
+.help:hover,.help:focus-visible{color:var(--fg)}
+.select:disabled{pointer-events:none} /* so the wrapper can show why */
+
+/* Tools */
+.tools .panel-heading a{color:var(--fg)}
+.tool-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:1rem}
+.segmented button>span:last-child{display:inline-flex;align-items:center;gap:.4rem}
+.tool{display:grid;grid-template-columns:minmax(0,22rem) minmax(0,1fr);gap:2rem clamp(2rem,5vw,5rem);margin-top:4rem;padding-top:4rem;border-top:1px solid var(--line)}
+.tool-side{display:grid;align-content:start;gap:1.5rem}
+.tool-side>p{color:var(--muted)}
+.tool-side>h2+p{margin-top:-.75rem}
+.tool-side .mode-note{min-height:3.1em;margin-top:-.75rem;color:var(--fg)}
+.slide-head{display:flex;align-items:center;gap:.25rem;font-size:.875rem;font-weight:600}
+.slide-head .mono{margin-left:auto}
+.slide input:disabled{opacity:.45;cursor:not-allowed}
+.tool-main{display:grid;align-content:start;gap:1rem;min-width:0}
+.tool-hint{font-size:.875rem;color:var(--muted)}
+.tool-hint b{color:var(--fg)}
+.tool-demo{border-radius:.75rem;background:var(--color-background);color:var(--color-text)}
+.shadow-stage{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,9.5rem));place-content:center;gap:clamp(1rem,4vw,3rem);min-height:24rem;padding:3.5rem 2rem;overflow:hidden}
+.shadow-stage[data-turns]{cursor:grab;touch-action:pan-y}
+.shadow-stage[data-turns]:active{cursor:grabbing}
+.shadow-stage>div{display:grid;place-content:center;gap:.15rem;aspect-ratio:1;padding:.5rem;border-radius:.9rem;background:var(--color-surface);text-align:center;user-select:none}
+.shadow-stage>div span{font-size:.8125rem;opacity:.8}
+.sun{position:absolute;width:1.5rem;height:1.5rem;border-radius:50%;background:#ffd34d;box-shadow:0 0 0 2px #0006,0 0 2rem .4rem #ffd34d99;translate:-50% -50%;pointer-events:none}
+.type-stage{display:grid;gap:1rem;max-height:34rem;padding:1.5rem;overflow:auto}
+.type-stage>div{display:grid;grid-template-columns:3rem minmax(0,1fr);align-items:baseline;gap:1rem}
+.type-stage p{font-weight:600;letter-spacing:-.02em;overflow-wrap:anywhere}
+.type-stage>div:nth-last-child(-n+2) p{font-weight:400;letter-spacing:0}
+.tool-demo .mono{color:inherit;opacity:.8}
+.space-stage{display:flex;flex-wrap:wrap;align-items:flex-end;gap:1rem 1.25rem}
+.space-stage i{display:block;margin-bottom:.4rem;border-radius:2px;background:var(--primary)}
+.parts-stage{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:center;gap:2.5rem;padding:clamp(1.25rem,4vw,3rem)}
+.parts-stage form{display:grid;gap:1rem}
+.parts-stage h3{font-size:1.35rem}
+.parts-stage label{display:grid;gap:.4rem;font-size:.875rem;font-weight:600}
+.parts-stage .ui-input{font-weight:400}
+.parts-stage dl{display:grid;gap:1.1rem}
+.parts-stage dl>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}
+.parts-stage dt{font-size:.875rem}
+.tool-take{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:.5rem 1.25rem}
+.tool-take summary{width:fit-content;min-height:2.75rem;padding:.65rem 0;font-size:.875rem;cursor:pointer}
+.tool-take pre{max-height:22rem;margin:0;padding:1rem;overflow:auto;border:1px solid var(--line);border-radius:.6rem;background:var(--surface);font:.75rem/1.6 var(--mono)}
+.tool-take details[open]{grid-column:1/-1}
+
 /* Comparing saved palettes */
 .library-grid .compare-pick{float:right;margin-right:1.15rem}
 .compare-pick[aria-pressed=true]{font-weight:600;background-size:100% 1.5px}
@@ -493,6 +544,8 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .footer-end button:hover{background:var(--surface-strong)}
 
 @media(max-width:1023px){
+  .tool{grid-template-columns:minmax(0,1fr)}
+  .tool-side .mode-note{min-height:0}
   .check .panel-heading{flex-direction:column;align-items:flex-start}
   .wheel-panel,.check-grid{grid-template-columns:minmax(0,1fr)}
   .wheel{max-width:24rem;margin-inline:auto}
@@ -503,6 +556,13 @@ main{position:relative;isolation:isolate;overflow-x:clip}
   .method-grid{padding-block:3.5rem}
 }
 @media(max-width:700px){
+  .tool{margin-top:2.75rem;padding-top:2.75rem}
+  .shadow-stage{min-height:17rem;padding:3rem 1.25rem;gap:.9rem}
+  .shadow-stage>div span{display:none}
+  .parts-stage{grid-template-columns:minmax(0,1fr)}
+  .type-stage{padding:1rem}
+  .type-stage>div{grid-template-columns:2.4rem minmax(0,1fr);gap:.75rem}
+  .tool-bar .lab-end .button{flex:1}
   .compare{padding:1rem}
   .compare-side{grid-template-columns:minmax(0,1fr)}
   .bend,.check{padding-block:3.5rem}
@@ -557,6 +617,7 @@ main{position:relative;isolation:isolate;overflow-x:clip}
   .hero-title{position:relative;inset:auto;padding-top:5.5rem}
   .hero-inner{height:auto;padding-block:45vh 1.5rem}
   .parts{display:none}
+  :root{--spill:0px}
   .hero{position:relative;height:auto}
   .hero-scene{position:relative}
   .curtain{margin-top:0}

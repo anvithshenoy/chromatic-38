@@ -11,6 +11,8 @@ type View={id:string;url:string;image:string;controls:string[];colors:Scanned[];
 export async function post<T>(path:string,body:object):Promise<T>{
   const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:true});
   const data=await response.json().catch(()=>null);
+  // The host answers for a scan service that is down or paused, with a page rather than our JSON.
+  if(!data&&response.status>=500)throw new Error('The scanner is unavailable right now. Try again in a few minutes.');
   // Static hosting answers 404, or the page itself, when the scan service is not connected.
   if(!data)throw new Error('Scanning is not switched on for this site yet. Turn on sample data to see how it works.');
   if(!response.ok)throw new Error(data?.message||`The scanner is not available (${response.status}).`);
@@ -18,7 +20,7 @@ export async function post<T>(path:string,body:object):Promise<T>{
 }
 
 /** A family's shades, light to dark. */
-export const Shades=({family,paint=h=>h}:{family:Family;paint?:(hex:string)=>string})=><span className="shades" aria-hidden="true">{family.shades.map(s=><i key={s.hex} title={`${s.role} ${s.hex}`} style={{background:paint(s.hex)}}/>)}</span>;
+export const Shades=({family,paint=h=>h}:{family:Family;paint?:(hex:string)=>string})=><span className="shades" aria-hidden="true">{family.shades.map(s=><i key={s.hex} data-tip={`${s.role} ${s.hex}`} style={{background:paint(s.hex)}}/>)}</span>;
 
 /** A window onto the site as the server's browser sees it. Switch its theme, then scan that state. */
 export default function SitePreview({url,palette,onScan,onClose}:{url:string;palette:Swatch[];onScan:(r:ScanResult)=>void;onClose:()=>void}){
@@ -69,18 +71,18 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
   const off=!!busy||!view;
   return <section className="card preview" aria-label="Website preview">
     <div className="preview-bar"><span className="preview-url mono">{view?.url??url}</span>
-      <button className="icon-button" disabled={off} aria-label="Scroll up" title="Scroll up" onClick={()=>act({action:'scroll',up:true},'Scrolling…')}><ArrowUp size={16}/></button>
-      <button className="icon-button" disabled={off} aria-label="Scroll down" title="Scroll down" onClick={()=>act({action:'scroll'},'Scrolling…')}><ArrowDown size={16}/></button>
+      <button className="icon-button" disabled={off} aria-label="Scroll up" data-tip="Scroll up" onClick={()=>act({action:'scroll',up:true},'Scrolling…')}><ArrowUp size={16}/></button>
+      <button className="icon-button" disabled={off} aria-label="Scroll down" data-tip="Scroll down" onClick={()=>act({action:'scroll'},'Scrolling…')}><ArrowDown size={16}/></button>
       <button className="button" disabled={off} onClick={async()=>{if(await act({action:'scheme',dark:!dark},'Switching…'))setDark(!dark)}}>{dark?<Sun size={15}/>:<Moon size={15}/>} {dark?'Light':'Dark'} device</button>
-      <button className="button primary" disabled={off||!view?.colors.length} onClick={()=>{onScan({url:view!.url,colors:view!.colors});toast.success('Colours scanned',{description:'They are listed below the preview.'})}}><ScanSearch size={15}/> Scan this view</button>
-      <button className="icon-button" aria-label="Close preview" title="Close preview" onClick={onClose}><X size={16}/></button></div>
+      <button className="button primary" data-tip="List the colours of the site as it looks now" disabled={off||!view?.colors.length} onClick={()=>{onScan({url:view!.url,colors:view!.colors});toast.success('Colours scanned',{description:'They are listed below the preview.'})}}><ScanSearch size={15}/> Scan this view</button>
+      <button className="icon-button" aria-label="Close preview" data-tip="Close preview" onClick={onClose}><X size={16}/></button></div>
     {!!view?.controls.length&&<div className="preview-controls" role="group" aria-label="Theme controls found on the page"><span>Found on the page</span>{view.controls.map(c=><button className="button" key={c} disabled={off} onClick={()=>act({action:'press',control:c},'Switching…')}>{c}</button>)}</div>}
     {families.length>0&&<div className="recolour" role="group" aria-label="Recolour the website">
       <div className="recolour-head"><p><strong>Recolour</strong> Change a colour, or spray the page with a can, and its shades follow.</p>
-        <button className="button" onClick={usePalette}>Use my palette</button>
-        <button className="button" aria-pressed={comparing} disabled={!view?.before} onClick={()=>setCompare(!compare)}><Columns2 size={15}/> Compare</button>
+        <button className="button" data-tip="Repaint the site in your own palette" onClick={usePalette}>Use my palette</button>
+        <button className="button" data-tip="Slide between the old colours and the new ones" aria-pressed={comparing} disabled={!view?.before} onClick={()=>setCompare(!compare)}><Columns2 size={15}/> Compare</button>
         <button className="button" disabled={!changes.length} onClick={()=>setChanges([])}>Reset</button>
-        <button className="button primary" disabled={off||waiting||!view?.css} onClick={copyCss}><Copy size={15}/> Copy CSS variables</button></div>
+        <button className="button primary" disabled={off||waiting||!view?.css} data-tip="Copy CSS that gives the real site these colours" onClick={copyCss}><Copy size={15}/> Copy CSS variables</button></div>
       <ul>{families.map(f=>{const to=changeFor(f)?.to??f.hex;return <li key={f.hex}><ColourPicker value={to} label={`Recolour ${f.name.toLowerCase()}`} onChange={hex=>setFamily(f,hex)}/>
         <div><strong>{f.name}</strong><Shades family={f} paint={hex=>recolour(hex,bases,changes)??hex}/></div>
         <input key={to} className="mono" defaultValue={to} aria-label={`${f.name} HEX`} spellCheck={false} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const hex=normalizeHex(e.target.value);if(hex)setFamily(f,hex);else e.target.value=to}}/></li>})}</ul>

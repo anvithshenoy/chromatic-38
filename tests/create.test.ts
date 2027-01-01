@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 
 test('photo, wheel, locks, going back, and art work in a browser', { timeout: 60_000 }, async t => {
-  const browser = await chromium.launch().catch(() => null);
+  const browser = await chromium.launch({ args: ['--disable-3d-apis'] }).catch(() => null);
   if (!browser) return t.skip('Chromium is not installed');
   t.after(() => browser.close());
   const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
@@ -14,6 +14,8 @@ test('photo, wheel, locks, going back, and art work in a browser', { timeout: 60
   page.on('pageerror', e => errors.push(e.message));
   const settled = (text: string) => page.waitForFunction(s => location.search.includes(s), text);
   await page.goto(`${root}?v=2&base=C2410C&rule=analogous&size=5&lock=2-123456&site=b2.zz`);
+  // iOS Safari paints a flat strip behind its toolbar if the pinned hero is within 5% of the screen's height.
+  assert.ok(await page.evaluate(() => document.querySelector<HTMLElement>('.hero')!.offsetHeight > innerHeight * 1.1));
   const hexes = () => page.locator('.swatch-details .mono').allInnerTexts();
   assert.deepEqual([(await hexes())[0], (await hexes())[2]], ['#C2410C', '#123456']);
 
@@ -39,6 +41,11 @@ test('photo, wheel, locks, going back, and art work in a browser', { timeout: 60
   await page.locator('input[type=file]').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') });
   await page.getByText('That picture could not be opened').waitFor();
 
+  // The theme changes everywhere at once: nothing is left fading at its own speed.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const [theme, fading] = await page.evaluate(() => { const was = document.documentElement.dataset.theme; document.querySelector<HTMLElement>('.topbar button[aria-label^=Switch]')!.click(); return [document.documentElement.dataset.theme !== was, document.getAnimations().filter(a => a instanceof CSSTransition && /color|^--|background/.test(a.transitionProperty)).length]; });
+  assert.deepEqual([theme, fading], [true, 0]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`${root}art`);
   await page.locator('.artwork canvas').waitFor();
   const shades = () => page.locator('.artwork canvas').evaluate((c: HTMLCanvasElement) => new Set(new Uint32Array(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.buffer)).size);

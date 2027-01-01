@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronDown } from 'lucide-react';
+import { Help } from './Tip';
 import { hexToHsv, hsvToHex, type HSV } from './colorEngine';
 
 const pop={initial:{opacity:0,y:-6,scale:.98},animate:{opacity:1,y:0,scale:1},exit:{opacity:0,y:-4,scale:.98},transition:{duration:.16,ease:[.23,1,.32,1]}} as const;
@@ -17,7 +18,7 @@ function usePopup(){
 }
 
 /** Select-only combobox. Focus stays on the button; the active option is announced through aria-activedescendant. */
-export function Select<T extends string|number>({label,value,options,onChange,disabled,hint}:{label:string;value:T;options:readonly{value:T;label:string}[];onChange:(v:T)=>void;disabled?:boolean;hint?:string}){
+export function Select<T extends string|number>({label,value,options,onChange,disabled,hint,help}:{label:string;value:T;options:readonly{value:T;label:string}[];onChange:(v:T)=>void;disabled?:boolean;hint?:string;help?:string}){
   const id=useId(),{open,setOpen,root}=usePopup(),[active,setActive]=useState(0),typed=useRef({text:'',at:0});
   const chosen=options.findIndex(o=>o.value===value);
   const show=(i=chosen)=>{setActive(Math.max(0,i));setOpen(true)};
@@ -34,11 +35,16 @@ export function Select<T extends string|number>({label,value,options,onChange,di
       const hit=options.findIndex(o=>o.label.toLowerCase().startsWith(t.text));if(hit>=0)show(hit);
     }
   };
-  return <div className="field" ref={root}><span className="field-label" id={`${id}-label`}>{label}</span>
-    <div className="popup-anchor">
-      <button type="button" className="input select" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-labelledby={`${id}-label ${id}-value`} aria-activedescendant={open?`${id}-${active}`:undefined} disabled={disabled} title={hint} onClick={()=>open?setOpen(false):show()} onKeyDown={onKey}><span id={`${id}-value`}>{options[chosen]?.label}</span><ChevronDown size={16} aria-hidden="true"/></button>
+  return <div className="field" ref={root}><span className="field-label"><span id={`${id}-label`}>{label}</span>{help&&<Help about={label}>{help}</Help>}</span>
+    <div className="popup-anchor" data-tip={hint}>
+      <button type="button" className="input select" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-labelledby={`${id}-label ${id}-value`} aria-activedescendant={open?`${id}-${active}`:undefined} disabled={disabled} onClick={()=>open?setOpen(false):show()} onKeyDown={onKey}><span id={`${id}-value`}>{options[chosen]?.label}</span><ChevronDown size={16} aria-hidden="true"/></button>
       <AnimatePresence>{open&&<motion.ul {...pop} className="popup options" role="listbox" id={`${id}-list`} aria-labelledby={`${id}-label`}>{options.map((o,i)=><li key={o.value} id={`${id}-${i}`} role="option" aria-selected={i===chosen} data-active={i===active||undefined} onPointerMove={()=>setActive(i)} onPointerDown={e=>e.preventDefault()} onClick={()=>pick(i)}>{o.label}{i===chosen&&<Check size={15} aria-hidden="true"/>}</li>)}</motion.ul>}</AnimatePresence>
     </div></div>;
+}
+
+/** One choice out of a few. The third part of an option says what it does. */
+export function Tabs<T extends string>({id,label,options,value,onChange,icon}:{id:string;label:string;options:readonly (readonly [T,string,string?])[];value:T;onChange:(v:T)=>void;icon?:(v:T)=>React.ReactNode}){
+  return <div className="segmented" role="group" aria-label={label}>{options.map(([key,text,about])=><button type="button" key={key} aria-pressed={key===value} data-tip={about} onClick={()=>onChange(key)}>{key===value&&<motion.span className="segment-mark" layoutId={id} transition={{type:'spring',duration:.5,bounce:.12}}/>}<span>{icon?.(key)}{text}</span></button>)}</div>;
 }
 
 /** Swatch button that opens a saturation/brightness pad with a hue slider. */

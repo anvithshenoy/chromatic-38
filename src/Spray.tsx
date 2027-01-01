@@ -104,20 +104,20 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
   const release=(e:React.PointerEvent)=>{fingers.current.delete(e.pointerId);tool.current!.down=false;wake()};
   return <>
     {held!==null&&<div className="spray-area" onPointerMove={point} onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}/>}
-    <button className="spray-dock" data-hidden={hidden||held!==null||undefined} tabIndex={held===null?0:-1} aria-label="Pick up the spray can" title="Pick up the spray can" onClick={e=>{if(e.detail)Object.assign(tool.current!,{x:e.clientX,y:e.clientY});else Object.assign(tool.current!,{x:innerWidth/2,y:innerHeight/2});onHold(index)}}><CanIcon size={22}/></button>
+    <button className="spray-dock" data-hidden={hidden||held!==null||undefined} tabIndex={held===null?0:-1} aria-label="Pick up the spray can" data-tip="Pick up the can and spray anywhere on the page" onClick={e=>{if(e.detail)Object.assign(tool.current!,{x:e.clientX,y:e.clientY});else Object.assign(tool.current!,{x:innerWidth/2,y:innerHeight/2});onHold(index)}}><CanIcon size={22}/></button>
     <div className="spray-can" ref={carrier} data-hidden={(hidden&&held===null)||undefined} style={{'--paint':swatch.hex} as React.CSSProperties} aria-hidden="true">
       <span className="spray-mist"/>{(held!==null||!hidden||(graffiti&&early))&&<Guard><Suspense fallback={null}><CanModel swatch={swatch} draw={draw} wake={wake}/></Suspense></Guard>}
     </div>
     <AnimatePresence>{held!==null&&<motion.div className="spray-bar" role="toolbar" aria-label="Spray paint" initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2}}>
-      {palette.map((s,i)=><button key={i} className="spray-swatch" aria-pressed={i===index} aria-label={`Spray ${s.role} ${s.hex}`} title={`${s.role} ${s.hex}`} style={{background:s.hex,color:inkOn(s.hex)}} onClick={()=>onHold(i)}/>)}
-      <span className="nozzles" role="group" aria-label="Nozzle">{NOZZLES.map((n,i)=><button key={n.label} className="icon-button" aria-pressed={i===tip} aria-label={`${n.label} nozzle`} title={`${n.label} nozzle`} onClick={()=>setTip(i)}>{n.splatter?<i className="splat"/>:<i style={{width:7+n.size*6,height:7+n.size*6}}/>}</button>)}</span>
-      <button className="icon-button" aria-pressed={blend} aria-label="Mix colours" title="Mix with the paint already there" onClick={()=>setBlend(!blend)}><Blend size={17}/></button>
-      <button className="icon-button" aria-pressed={under} aria-label="Behind the words" title="Spray behind the words" onClick={()=>setUnder(!under)}><SendToBack size={17}/></button>
-      <button className="icon-button" aria-label="Undo" title="Undo (Ctrl+Z)" onClick={()=>{if(!undoStroke())toast('Nothing to undo')}}><Undo2 size={17}/></button>
-      <button className="icon-button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" onClick={()=>{if(!redoStroke())toast('Nothing to redo')}}><Redo2 size={17}/></button>
-      <button className="icon-button" aria-label="Wipe" title="Wipe your paint" onClick={()=>{wipe();wake()}}><Eraser size={17}/></button>
-      <button className="icon-button" aria-label="Save as image" title="Save the wall as an image" onClick={()=>saveWall().then(()=>toast.success('Wall saved as an image'),()=>toast.error('The image could not be saved'))}><ImageDown size={17}/></button>
-      <button className="icon-button" aria-pressed={sound} aria-label="Sound" title="Sound" onClick={()=>{if(!sound)rattle();setSound(!sound);wake()}}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
+      {palette.map((s,i)=><button key={i} className="spray-swatch" aria-pressed={i===index} aria-label={`Spray ${s.role} ${s.hex}`} data-tip={`${s.role} ${s.hex}`} style={{background:s.hex,color:inkOn(s.hex)}} onClick={()=>onHold(i)}/>)}
+      <span className="nozzles" role="group" aria-label="Nozzle">{NOZZLES.map((n,i)=><button key={n.label} className="icon-button" aria-pressed={i===tip} aria-label={`${n.label} nozzle`} data-tip={`${n.label} nozzle`} onClick={()=>setTip(i)}>{n.splatter?<i className="splat"/>:<i style={{width:7+n.size*6,height:7+n.size*6}}/>}</button>)}</span>
+      <button className="icon-button" aria-pressed={blend} aria-label="Mix colours" data-tip="Mix with the paint already there" onClick={()=>setBlend(!blend)}><Blend size={17}/></button>
+      <button className="icon-button" aria-pressed={under} aria-label="Behind the words" data-tip="Spray behind the words" onClick={()=>setUnder(!under)}><SendToBack size={17}/></button>
+      <button className="icon-button" aria-label="Undo" data-tip="Undo (Ctrl+Z)" onClick={()=>{if(!undoStroke())toast('Nothing to undo')}}><Undo2 size={17}/></button>
+      <button className="icon-button" aria-label="Redo" data-tip="Redo (Ctrl+Shift+Z)" onClick={()=>{if(!redoStroke())toast('Nothing to redo')}}><Redo2 size={17}/></button>
+      <button className="icon-button" aria-label="Wipe" data-tip="Wipe off all your paint" onClick={()=>{wipe();wake()}}><Eraser size={17}/></button>
+      <button className="icon-button" aria-label="Save as image" data-tip="Save the wall as an image" onClick={()=>saveWall().then(()=>toast.success('Wall saved as an image'),()=>toast.error('The image could not be saved'))}><ImageDown size={17}/></button>
+      <button className="icon-button" aria-pressed={sound} aria-label="Sound" data-tip={sound?'Turn the spray sound off':'Turn the spray sound on'} onClick={()=>{if(!sound)rattle();setSound(!sound);wake()}}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
       <button className="button" onClick={()=>onHold(null)}><X size={15}/> Put back</button>
     </motion.div>}</AnimatePresence>
   </>;

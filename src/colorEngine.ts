@@ -3,13 +3,13 @@ export type Harmony = 'chromatic38' | 'monochromatic' | 'complementary' | 'analo
 export type Swatch = { role: string; hex: string; locked?: boolean };
 
 export const HARMONIES: { id: Harmony; name: string; description: string }[] = [
-  { id: 'chromatic38', name: 'Chromatic 38', description: 'The signature 38% hue, saturation and brightness method.' },
-  { id: 'monochromatic', name: 'Monochromatic', description: 'One hue with a range of tonal variations.' },
-  { id: 'complementary', name: 'Complementary', description: 'Opposing hues for strong visual contrast.' },
-  { id: 'analogous', name: 'Analogous', description: 'Neighbouring hues for a cohesive feel.' },
-  { id: 'triadic', name: 'Triadic', description: 'Three evenly spaced hues with balanced variety.' },
-  { id: 'split', name: 'Split complementary', description: 'A base hue plus two neighbours of its complement.' },
-  { id: 'tetradic', name: 'Tetradic', description: 'Two complementary pairs for a rich palette.' },
+  { id: 'chromatic38', name: 'Chromatic 38', description: 'Our own rule: hue, saturation and brightness each move by 38%.' },
+  { id: 'monochromatic', name: 'Monochromatic', description: 'One hue, from pale to very dark.' },
+  { id: 'complementary', name: 'Complementary', description: 'Two hues from opposite sides of the wheel. They clash a little, which is the point.' },
+  { id: 'analogous', name: 'Analogous', description: 'Hues that sit next to each other on the wheel. Hard to get wrong.' },
+  { id: 'triadic', name: 'Triadic', description: 'Three hues, evenly spaced. Let one lead or they fight.' },
+  { id: 'split', name: 'Split complementary', description: 'Your base, plus the two hues either side of its opposite. Calmer than complementary.' },
+  { id: 'tetradic', name: 'Tetradic', description: 'Two pairs of opposites. A lot of colour, so pick one to use most.' },
 ];
 
 export function normalizeHex(input: string): string | null {
@@ -252,16 +252,16 @@ export function describePalette(colors:readonly string[]):Character {
   const c=total===1&&all.every(x=>!x.c)?0:total/all.length,l=all.reduce((n,x)=>n+x.l,0)/all.length,range=Math.max(...all.map(x=>x.l))-Math.min(...all.map(x=>x.l));
   const strong=all.filter(x=>!x.neutral),spread=Math.max(0,...strong.flatMap(x=>strong.map(y=>hueGap(x.h,y.h)))),warm=warmth>.6,cool=warmth<.4;
   const earthy=strong.length>0&&strong.every(x=>x.h>35&&x.h<165);
-  const [word,about,suits]=c<.03?['Minimal','Almost no colour, so light and dark do the work.','galleries, documentation and quiet product pages']
-    :l<.45&&c<.1?['Industrial','Dark and restrained, like painted steel.','tools, dashboards and hardware']
-    :earthy&&c<.15?['Organic','Earth and leaf hues at a natural strength.','food, outdoors and craft']
+  const [word,about,suits]=c<.03?['Minimal','Almost no colour, so light and dark do the work.','galleries and documentation']
+    :l<.45&&c<.1?['Industrial','Dark and restrained, like painted steel.','dashboards and hardware']
+    :earthy&&c<.15?['Organic','Earth and leaf hues at a natural strength.','food, or anything made by hand']
     :c<.1&&range>.45?['Editorial','Muted colours with a wide step from light to dark.','magazines, portfolios and long reads']
-    :warm&&c<.14?['Nostalgic','Warm and a little faded, like an old print.','cafés, records and storytelling']
-    :cool&&c>.14&&spread<110?['Futuristic','Cool, saturated and close together.','software, music and launches']
-    :range>.5?['Cinematic','Strong colour held between deep shadow and bright light.','posters, film and landing pages']
-    :spread>110&&l>.6?['Playful','Bright hues from opposite sides of the wheel.','games, events and things for children']
-    :c>.17?['Brutalist','Full-strength colour with little to soften it.','posters, streetwear and loud headlines']
-    :['Balanced','No single quality takes over.','brands that need to work everywhere'];
+    :warm&&c<.14?['Nostalgic','Warm and a little faded, like an old print.','cafés and record sleeves']
+    :cool&&c>.14&&spread<110?['Futuristic','Cool, saturated and close together.','software and music']
+    :range>.5?['Cinematic','Strong colour held between deep shadow and bright light.','film posters and landing pages']
+    :spread>110&&l>.6?['Playful','Bright hues from opposite sides of the wheel.','games, festivals and things for children']
+    :c>.17?['Brutalist','Full-strength colour with little to soften it.','streetwear and loud headlines']
+    :['Balanced','Nothing here shouts.','brands that turn up in lots of places'];
   const lead=all[0].neutral?all.reduce((a,b)=>b.c>a.c?b:a):all[0],warmLead=lead.h<115||lead.h>=325,pair=WORDS.find(([end])=>lead.h<end)![2];
   const noun=lead.neutral?(l>.6?'Chalk':'Graphite'):pair[colors.reduce((n,x)=>n+parseInt(x.slice(1),16),0)%pair.length];
   const first=c<.03?'Quiet':l>.8?'Pale':l<.45?'Midnight':c>.17?'Electric':c<.09?'Dusty':warmLead?'Warm':'Cool';
@@ -354,9 +354,9 @@ export function extractColours(data:ArrayLike<number>,width:number,count:number)
 }
 
 export type ExportFormat='css'|'themes'|'scss'|'tailwind'|'shadcn'|'figma'|'swift'|'android'|'json';
-export const EXPORTS:readonly{value:ExportFormat;label:string;file:string}[]=[
-  {value:'css',label:'CSS variables',file:'palette.css'},{value:'themes',label:'CSS, light and dark',file:'themes.css'},{value:'scss',label:'SCSS variables',file:'_palette.scss'},{value:'tailwind',label:'Tailwind v4',file:'tailwind-theme.css'},
-  {value:'shadcn',label:'shadcn/ui',file:'shadcn-theme.css'},{value:'figma',label:'Design tokens (Figma)',file:'tokens.json'},{value:'swift',label:'SwiftUI',file:'Palette.swift'},{value:'android',label:'Android XML',file:'colors.xml'},{value:'json',label:'JSON',file:'palette.json'},
+export const EXPORTS:readonly{value:ExportFormat;about:string;label:string;file:string}[]=[
+  {value:'css',about:'Plain CSS variables. Works on any website.',label:'CSS variables',file:'palette.css'},{value:'themes',about:'CSS variables for a light and a dark version of your site.',label:'CSS, light and dark',file:'themes.css'},{value:'scss',about:'Sass variables and a map you can loop over.',label:'SCSS variables',file:'_palette.scss'},{value:'tailwind',about:'A theme block for Tailwind version 4.',label:'Tailwind v4',file:'tailwind-theme.css'},
+  {value:'shadcn',about:'The colour variables shadcn/ui expects, light and dark.',label:'shadcn/ui',file:'shadcn-theme.css'},{value:'figma',about:'A tokens file for Figma variable and token plugins.',label:'Design tokens (Figma)',file:'tokens.json'},{value:'swift',about:'A Color extension for SwiftUI apps.',label:'SwiftUI',file:'Palette.swift'},{value:'android',about:'A colors.xml file for Android apps.',label:'Android XML',file:'colors.xml'},{value:'json',about:'Plain data, for scripts and other tools.',label:'JSON',file:'palette.json'},
 ];
 export function exportPalette(format:ExportFormat,colors:readonly Swatch[],recipe:Recipe):string {
   const seen:Record<string,number>={},named=colors.map(c=>{const key=c.role.toLowerCase().replace('+','plus ').replace('−','minus ').replace(/[^a-z0-9]+/g,'-');seen[key]=(seen[key]??0)+1;return [seen[key]>1?`${key}-${seen[key]}`:key,c.hex] as const});
