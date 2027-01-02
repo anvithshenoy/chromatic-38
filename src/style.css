@@ -357,7 +357,7 @@ main{position:relative;isolation:isolate;overflow-x:clip}
 .spray-dock svg{width:1rem;height:1rem}
 .spray-dock:has(+.spray-can [data-ready]) svg{opacity:0}
 .spray-dock[data-hidden]:not(:focus-visible){opacity:0;pointer-events:none}
-@media(max-width:700px){ /* on a phone the can would sit on the scan results; one in the hand stays */
+@media(max-width:700px),(max-height:560px){ /* on a phone, either way up, the can would sit on the scan results; one in the hand stays */
   :root:has(.scan-form) .spray-dock:not(:focus-visible){opacity:0;pointer-events:none}
   :root:has(.scan-form) .spray-dock:not([data-hidden],:focus-visible)+.spray-can:not([data-working]){opacity:0}
 }
