@@ -95,7 +95,7 @@ function makeStamp(colour:string,reach:number){
   return stamp;
 }
 /** The can's place after `d` pixels, measured from the corner of the box. */
-function along(s:Spot,d:number){
+function along(s:Pick<Spot,'width'|'height'|'length'|'frame'>,d:number){
   const {width:w,height:h}=s;
   if(s.frame){
     if(d<w)return {x:d,y:0};if(d<w+h)return {x:w,y:d-w};if(d<w*2+h)return {x:w*2+h-d,y:h};return {x:0,y:Math.max(0,(w+h)*2-d)};
@@ -103,7 +103,7 @@ function along(s:Spot,d:number){
   const rows=Math.round(s.length/w),row=Math.min(rows-1,Math.floor(d/w)),t=Math.min(w,d-row*w),x=row%2?w-t:t;
   return {x,y:(row+.5)*h/rows+Math.sin(x*.025+row)*h/rows*.07};
 }
-function lay(s:Spot,from:number,to:number){
+function lay(s:Pick<Spot,'canvas'|'reach'|'stamp'|'bleed'|'width'|'height'|'length'|'frame'>,from:number,to:number){
   const c=s.canvas.getContext('2d')!,by=s.reach*.28,half=s.stamp.width/2;
   for(let k=Math.ceil(from/by);k*by<to;k++){const p=along(s,k*by);c.save();c.translate(p.x+s.bleed,p.y+s.bleed);c.rotate(k*2.4);c.drawImage(s.stamp,-half,-half);c.restore()}
 }
@@ -170,6 +170,49 @@ export function spraySpots(seconds:number,can:{x:number;y:number}|null){
   const to=Math.min(s.length,s.done+Math.max(1000,s.length*1.15)*(1+waiting.length*.3)*seconds);
   lay(s,s.done,to);s.done=to;if(to>=s.length)finish(s,true);
   return {...place(to),index:s.index,on:true};
+}
+type Cover=Parameters<typeof lay>[0]&{colour:string;page:number;tint?:HTMLElement;start?:number;done:number;change:()=>void};
+let cover:Cover|undefined;
+const COVER_TIME=1050,CLEAR_TIME=800;
+/** A wide, feathered puff. Many of them build up slowly, so the spread has no edge to see. */
+function makeMist(colour:string,reach:number){
+  const size=Math.ceil(reach*1.25),mist=document.createElement('canvas');mist.width=mist.height=size*2;
+  const c=mist.getContext('2d')!,soft=c.createRadialGradient(size,size,0,size,size,reach);
+  for(let i=0;i<=10;i++)soft.addColorStop(i/10,colour+Math.round(150*(1-(i/10)**2)**3).toString(16).padStart(2,'0'));
+  c.fillStyle=soft;c.fillRect(0,0,size*2,size*2);c.fillStyle=colour;
+  for(let n=0;n<90;n++){const a=Math.random()*7,d=.45+Math.random()*.75;c.globalAlpha=(1.25-d)*.4*Math.random();c.beginPath();c.arc(size+Math.cos(a)*d*reach,size+Math.sin(a)*d*reach,.4+Math.random()**2*1.1,0,7);c.fill()}
+  return mist;
+}
+/** The paint clears from the bottom up, the way it went on, behind a soft edge as tall as half the window. */
+function clearCover(){
+  const {canvas:old,tint}=cover!;cover=undefined;
+  old.style.mask='linear-gradient(#000 40%,transparent 60%) 0 0/100% 250%';
+  old.animate({maskPosition:['0 0','0 100%']},{duration:CLEAR_TIME,delay:40,easing:'cubic-bezier(.45,0,.55,1)',fill:'both'}).onfinish=()=>{old.remove();tint?.remove()};
+}
+/** Keeps paint that lies on the page, as on touch screens, over the window and the clock above it without making the page longer. */
+const CLOCK=80;
+const followWindow=(c:HTMLCanvasElement,page:number)=>{if(getComputedStyle(c).position==='absolute')c.style.top=`${Math.min(scrollY-CLOCK,page-c.offsetHeight)}px`};
+/** Sprays over the whole window, calls `change` once nothing shows through, then clears. Called again before that, it gives up and changes nothing. */
+export function sprayScreen(colour:string,change:()=>void){
+  if(cover)return clearCover();
+  const page=document.documentElement.scrollHeight,canvas=document.createElement('canvas');canvas.className='screen-paint';canvas.ariaHidden='true';canvas.style.maxHeight=`${page+CLOCK}px`;document.body.append(canvas);followWindow(canvas,page);
+  const w=canvas.width=canvas.offsetWidth,h=canvas.height=canvas.offsetHeight,rows=Math.max(3,Math.round(h/190)),reach=h/rows*1.3,past=reach*.4; // each stroke turns past the edge of the window
+  canvas.getContext('2d')!.setTransform(-1,0,0,-1,w,h); // rows run from the bottom right corner, where the can is docked
+  cover={canvas,width:w+past*2,height:h+past*2,length:rows*(w+past*2),reach,stamp:makeMist(colour,reach),bleed:-past,frame:false,colour,page,done:0,change};
+  dispatchEvent(new Event('spot'));
+}
+/** Moves the paint over the window on, by the clock so that a slow device skips ahead instead of waiting. Returns where the can is, or null when there is nothing to cover. */
+export function coverScreen(time:number){
+  if(!cover)return null;
+  const c=cover,share=Math.min(1,(time-(c.start??=time))/COVER_TIME),to=c.length*(1-Math.cos(share*Math.PI))/2,p=along(c,to),{width,height}=c.canvas;followWindow(c.canvas,c.page);lay(c,c.done,to);c.done=to;
+  if(share>.75&&!c.tint&&getComputedStyle(c.canvas).position==='absolute'){ // iPhone Safari colours the strip behind the clock like whatever is fixed to the top edge
+    c.tint=document.createElement('i');c.tint.className='screen-tint';c.tint.ariaHidden='true';c.tint.style.background=c.colour;document.body.append(c.tint);
+  }
+  if(share>.6){ // thin places fill in bit by bit, so the last coat does not show as a jump
+    const ctx=c.canvas.getContext('2d')!;ctx.fillStyle=c.colour;ctx.globalAlpha=share===1?1:(share-.6)*.6;ctx.fillRect(0,0,width,height);ctx.globalAlpha=1;
+  }
+  if(share===1){c.change();clearCover()}
+  return {x:width-p.x-c.bleed,y:height-p.y-c.bleed+c.canvas.getBoundingClientRect().top,on:true,colour:c.colour};
 }
 /** Moves running paint on. Returns whether any is still wet. */
 export function runDrips(seconds:number){

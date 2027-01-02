@@ -15,7 +15,7 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - Save palettes locally; reopen or delete them.
 - Export CSS variables and JSON.
 - Live website scanner (server-side Chromium), plus a clearly labelled sample-data preview.
-- Colour audit of a scanned site, in light and dark when it has both: every text colour against what is really behind it, field edges, focus rings, surfaces, accents and status colours. Fourteen checks that can be switched on and off, with measured failures kept apart from opinions.
+- Colour audit of a scanned site, in light and dark when it has both: every text colour against what is really behind it, field edges, focus rings, surfaces, accents and status colours. It also checks spacing against the 8 point grid (4 as the half step), the number of different spacings, and left edges that nearly line up; the preview can lay that grid over the page. Seventeen checks, chosen one by one, by group or as a set (Standard, Measured only, Everything), each showing its own result. Measured failures are kept apart from opinions.
 - A report of the audit to download: PDF (through the browser's print window), Markdown checklist for developers and coding agents, JSON, or one web page.
 - A proposed light theme from the scanned colours, previewed on sample components, checked for contrast, and exported as CSS, JSON or Tailwind v4.
 - Sample website preview in four templates, coloured by the current palette or by a scan, with contrast checks.
@@ -31,7 +31,7 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - Recoloured previews can be compared with the original, and warn about text that became hard to read, with a colour that fixes it.
 - Spray tools: four nozzles (one throws drops), mixing with paint already there, spraying behind the words, undo and redo (Ctrl+Z, Ctrl+Shift+Z), wipe, sound (off at first), save the wall as an image, two-finger scrolling on touch.
 - Light and dark themes that take their colours from the current palette, with contrast kept to WCAG AA.
-- Graffiti mode (on by default, switch in the header and footer): a painted brick wall and hand-tagged headings. As you scroll, the can sprays set places: headings, swatches, the sample site's frame and the rule names. When the palette changes, it sprays the new colours over the old ones. With reduced motion they are already painted. The clean look has none of this.
+- Graffiti mode (on by default, switch in the header and footer): a painted brick wall and hand-tagged headings. As you scroll, the can sprays set places: headings, swatches, the sample site's frame and the rule names. When the palette changes, it sprays the new colours over the old ones. Switching between light and dark sprays the whole window in the new theme's colour, and the page changes behind it. With reduced motion they are already painted. The clean look has none of this.
 - Responsive layout and keyboard shortcut (`Space`) for a random base colour.
 
 ## Run locally
@@ -82,10 +82,11 @@ The response keeps `url` and `colors`, and adds `schemaVersion` (2), `scannedAt`
 
 Reports (`src/report.ts`) cover every scanned theme with the chosen checks. They quote text from the scanned site, so that text is escaped, and the Markdown and JSON tell agents to treat it as data.
 
-It is a colour and contrast check, not an accessibility certificate. What it does not do:
+It is a colour, contrast and spacing check, not an accessibility certificate. What it does not do:
 
 - Text over pictures, video or gradient lettering is listed as not measured.
 - Where layers overlap it reads the page's structure, not its pixels, so those results say "Check". Coverage is an estimate too.
+- Layout checks are opinions. They read padding, margins and gaps in pixels, not heights, line heights or type sizes. Spacing that scales with the window or the text may fall off the grid on purpose.
 - Hover, pressed and selected states are not tried, and focus is tried on 15 kinds of element at most.
 - It uses one window size, 1280 × 800. Iframes and shadow DOM are counted, not read.
 - A theme switch that loads a new page is not followed. Switch it in a preview, then press **Scan this view**.

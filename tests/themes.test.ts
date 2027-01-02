@@ -58,6 +58,14 @@ check('fields, focus, variables, icons and frames are read', async () => {
   assert.match(t.notes.join(), /frame/);
 });
 
+check('spacing leaves out auto and percentages, and a near miss is told from an inset', async () => {
+  const row = '<div style="width:200px;height:20px">x</div>';
+  const t = await read(`<body style="background:#fff"><div style="padding:13px 10%;margin:0 auto;width:600px"></div><div style="display:flex;gap:24px"><b>a</b><b>b</b></div>
+    <main>${row.repeat(6)}</main><section style="position:relative;left:3px;width:300px">${row}</section><div><div style="margin-left:3px;width:200px;height:20px">inset</div></div>`);
+  assert.deepEqual(t.layout!.spaces.map(s => [s.value, s.kind, s.count]).sort(), [[13, 'padding', 2], [24, 'gap', 2], [3, 'margin', 1]]);
+  assert.deepEqual(t.layout!.nearly.map(n => [n.x, n.near]), [[3, 0]]);
+});
+
 check('a light-only page says no dark theme was found, and device colours that leak in are caught', async () => {
   const { themes, notes } = await both('<style>p{color:#333}@media(prefers-color-scheme:dark){p{color:#ff6b70}}</style><body style="background:#fff"><p>Live</p>');
   assert.equal(themes.length, 1); assert.equal(themes[0].mode, 'light');

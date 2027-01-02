@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { toast } from 'sonner';
 import { Blend, Eraser, ImageDown, Redo2, SendToBack, SprayCan as CanIcon, Undo2, Volume2, VolumeX, X } from 'lucide-react';
 import type { Draw } from './CanModel';
-import { addLayer, addSpot, beginStroke, lift, runDrips, redoStroke, spray, spraySpots, undoStroke, wipe, type Nozzle } from './paint';
+import { addLayer, addSpot, beginStroke, coverScreen, lift, runDrips, redoStroke, spray, spraySpots, undoStroke, wipe, type Nozzle } from './paint';
 import Guard from './Guard';
 import { hiss, rattle } from './sound';
 import { saveWall } from './wall';
@@ -43,26 +43,29 @@ export function Tag({children,colour,index}:{children:string;colour:string;index
 /** The can that follows you down the page. Docked in the corner until picked up; then it is the pointer. */
 export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[];held:number|null;onHold:(index:number|null)=>void;hidden:boolean;tool:RefObject<Tool>}){
   const still=!!useReducedMotion(),[scrolled,setScrolled]=useState<number|null>(null),index=(held??scrolled??0)%palette.length,swatch=palette[index];
+  const [coat,setCoat]=useState<Swatch|null>(null); // the theme's own paint, in the can from the first stroke over the window until it is back in its dock
   const graffiti=useContext(Graffiti),[early,setEarly]=useState(false); // over the hero the can loads just after the hero has
   const carrier=useRef<HTMLDivElement>(null),draw=useRef<Draw|null>(null),[tip,setTip]=useState(1),[blend,setBlend]=useState(false),[under,setUnder]=useState(false),nozzle:Nozzle={...NOZZLES[tip],blend,under},[sound,setSound]=useState(false);
   const now=useRef({held:false,hex:swatch.hex,still,nozzle,sound});now.current={held:held!==null,hex:swatch.hex,still,nozzle,sound};
-  const state=useRef({spot:{x:0,y:0},born:0,loud:false,frame:0,last:0,x:-1,y:0,grip:0,lean:0,working:0});
+  const state=useRef({spot:{x:0,y:0},born:0,loud:false,frame:0,last:0,x:-1,y:0,grip:0,lean:0,working:0,coat:false});
 
   const tick=useCallback((time:number)=>{
     const s=state.current,t=tool.current!,{held,hex,still,nozzle,sound}=now.current,seconds=s.last?Math.min(.05,(time-s.last)/1000):.016;s.frame=0;s.last=time;
     s.born||=time;
-    const ready=!!draw.current||time-s.born>5000,out=!held&&!still,spot=ready?spraySpots(seconds,out&&draw.current?s:null):null,on=out&&!!spot?.on;
-    if(spot&&out){s.working=time+260;s.spot=spot;setScrolled(spot.index)}
+    const ready=!!draw.current||time-s.born>5000,out=!held&&!still,cover=coverScreen(time),place=!cover&&ready?spraySpots(seconds,out&&draw.current?s:null):null,spot=cover??place,on=out&&!!spot?.on;
+    if(spot&&out){s.working=time+260;s.spot=spot;if(place)setScrolled(place.index)}
+    if(cover&&out&&!s.coat){s.coat=true;setCoat({role:inkOn(cover.colour)==='#FFFFFF'?'Dark':'Light',hex:cover.colour})}
     const working=out&&time<s.working,up=held||working;
     const goal=held?t:working?s.spot:{x:innerWidth-52,y:innerHeight-62-dockLift()};
     if(s.x<0)Object.assign(s,{x:goal.x,y:goal.y});
-    const follow=still?1:1-Math.exp(-seconds*(held?26:working?(on?30:11):7)),dx=(goal.x-s.x)*follow;
+    const follow=still?1:1-Math.exp(-seconds*(held?26:cover?60:working?(on?30:11):7)),dx=(goal.x-s.x)*follow;
     s.x+=dx;s.y+=(goal.y-s.y)*follow;s.grip+=(+up-s.grip)*(still?1:1-Math.exp(-seconds*10));s.lean+=((still?0:-dx*.022)-s.lean)*(1-Math.exp(-seconds*12));
     const near=Math.abs(goal.x-s.x)+Math.abs(goal.y-s.y)<.3&&Math.abs(+up-s.grip)<.003&&Math.abs(s.lean)<.002;
     if(near)Object.assign(s,{x:goal.x,y:goal.y,grip:+up,lean:0});
+    if(s.coat&&!cover&&(held||place||(near&&!working))){s.coat=false;setCoat(null)}
     const size=.4+.6*s.grip,ax=CENTRE.x+(TARGET.x-CENTRE.x)*s.grip,ay=CENTRE.y+(TARGET.y-CENTRE.y)*s.grip,spraying=held&&t.down;
     const el=carrier.current;
-    if(el){el.style.transform=`translate3d(${s.x-ax*size}px,${s.y-ay*size}px,0) scale(${size})`;el.toggleAttribute('data-spraying',spraying||on);el.toggleAttribute('data-working',working)}
+    if(el){el.style.setProperty('--paint',cover?.colour??hex);el.style.transform=`translate3d(${s.x-ax*size}px,${s.y-ay*size}px,0) scale(${size})`;el.toggleAttribute('data-spraying',spraying||on);el.toggleAttribute('data-working',working)}
     if(spraying&&!document.elementsFromPoint(t.x,t.y).some(e=>e.closest('[data-sprayable]')))spray(t.x,t.y,hex,seconds,nozzle);else lift();
     if(sound||s.loud){const loud=sound&&(spraying||on);if(loud!==s.loud){hiss(loud);s.loud=loud}}
     const wet=runDrips(seconds),busy=draw.current?.({held:s.grip,lean:s.lean,spraying:spraying||on,still,seconds});
@@ -106,7 +109,7 @@ export default function Spray({palette,held,onHold,hidden,tool}:{palette:Swatch[
     {held!==null&&<div className="spray-area" onPointerMove={point} onPointerDown={press} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}/>}
     <button className="spray-dock" data-hidden={hidden||held!==null||undefined} tabIndex={held===null?0:-1} aria-label="Pick up the spray can" data-tip="Pick up the can and spray anywhere on the page" onClick={e=>{if(e.detail)Object.assign(tool.current!,{x:e.clientX,y:e.clientY});else Object.assign(tool.current!,{x:innerWidth/2,y:innerHeight/2});onHold(index)}}><CanIcon size={22}/></button>
     <div className="spray-can" ref={carrier} data-hidden={(hidden&&held===null)||undefined} style={{'--paint':swatch.hex} as React.CSSProperties} aria-hidden="true">
-      <span className="spray-mist"/>{(held!==null||!hidden||(graffiti&&early))&&<Guard><Suspense fallback={null}><CanModel swatch={swatch} draw={draw} wake={wake}/></Suspense></Guard>}
+      <span className="spray-mist"/>{(held!==null||!hidden||(graffiti&&early))&&<Guard><Suspense fallback={null}><CanModel swatch={coat??swatch} draw={draw} wake={wake}/></Suspense></Guard>}
     </div>
     <AnimatePresence>{held!==null&&<motion.div className="spray-bar" role="toolbar" aria-label="Spray paint" initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} exit={{opacity:0,y:16}} transition={{duration:.2}}>
       {palette.map((s,i)=><button key={i} className="spray-swatch" aria-pressed={i===index} aria-label={`Spray ${s.role} ${s.hex}`} data-tip={`${s.role} ${s.hex}`} style={{background:s.hex,color:inkOn(s.hex)}} onClick={()=>onHold(i)}/>)}

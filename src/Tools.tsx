@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Check, Code, Copy, Download, Link as LinkIcon, Moon, Play, RotateCcw, Shuffle, Sun } from 'lucide-react';
 import { toast } from 'sonner';
-import { Select, Tabs } from './Controls';
+import { Collapsible, Select, Tabs } from './Controls';
 import { Tag } from './Spray';
 import { Help } from './Tip';
 import { KEY, decodeTools, DEFAULTS, demoCss, encodeTools, HOVERS, inkAt, LIMITS, MOTIONS, partColours, PARTS, patternColours, PATTERNS, PRESETS, readTools, SCALES, SHADOWS, SHAPES, shapeSvg, sizeAt, spaceSteps, SPEED, textSteps, THICK, toolCss, toolTailwind, type Mode, type Piece, type Tools as Settings } from './css';
@@ -69,7 +69,7 @@ export default function Tools({palette,link,onSave,onKeep}:{palette:Swatch[];lin
   const share=async()=>{try{await navigator.clipboard.writeText(address);toast.success('Link copied',{description:'It opens this palette with these settings.'})}catch{toast('Clipboard unavailable')}};
   const set=<K extends Exclude<keyof Settings,'dark'>>(key:K,to:Partial<Settings[K]>)=>setTools(t=>({...t,[key]:{...t[key],...to}}));
   const copy=async(piece:Piece,name:string)=>{try{await navigator.clipboard.writeText(cssOf(piece));toast.success(`${name} copied`,{description:format==='css'?'Paste it into your stylesheet.':'Paste it into your main CSS file. It already imports Tailwind.'})}catch{toast('Clipboard unavailable')}};
-  const take=(piece:Piece,name:string)=><div className="tool-take"><button className="button" onClick={()=>copy(piece,name)}><Copy size={15}/> Copy this CSS</button><details><summary>Show the CSS</summary><pre tabIndex={0} aria-label={`${name} CSS`}>{cssOf(piece)}</pre></details></div>;
+  const take=(piece:Piece,name:string)=><div className="tool-take"><button className="button" onClick={()=>copy(piece,name)}><Copy size={15}/> Copy this CSS</button><Collapsible label="Show the CSS"><pre tabIndex={0} aria-label={`${name} CSS`}>{cssOf(piece)}</pre></Collapsible></div>;
   const copySvg=async()=>{try{await navigator.clipboard.writeText(shapeSvg(shape,inkAt(palette,shape.colour)));toast.success('SVG copied',{description:'Paste it into Figma, or save it as an .svg file.'})}catch{toast('Clipboard unavailable')}};
   const stage=useRef<HTMLDivElement>(null),turns=shadow.style!=='glow';
   const aim=(e:React.PointerEvent<HTMLDivElement>)=>{

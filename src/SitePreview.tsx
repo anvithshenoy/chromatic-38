@@ -4,7 +4,7 @@ import { ColourPicker } from './Controls';
 import type { SprayEvent } from './Spray';
 import type { Scan } from './audit';
 import { contrastIssues, familyAt, familyOf, groupShades, normalizeHex, recolour, rgbToHex, siteTheme, type Change, type Family, type Pair, type Scanned, type Swatch } from './colorEngine';
-import { ArrowDown, ArrowUp, Columns2, Copy, Moon, ScanSearch, Sun, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Columns2, Copy, Grid3x3, Moon, ScanSearch, Sun, X } from 'lucide-react';
 
 export type ScanResult=Scan;
 type View={id:string;url:string;image:string;controls:string[];colors:Scanned[];css:string;pairs:Pair[];before?:string};
@@ -69,6 +69,7 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
     el.addEventListener('spray',hit);return()=>el.removeEventListener('spray',hit);
   });
   const issues=useMemo(()=>contrastIssues(view?.pairs??[],families,JSON.parse(sent.current) as Change[]),[view]);
+  const [grid,setGrid]=useState(false);
   const [compare,setCompare]=useState(false),[split,setSplit]=useState(50),comparing=compare&&!!view?.before;
   const usePalette=()=>{
     const {background,text,primary,accent}=siteTheme(palette),hues=[...new Set([primary,accent,...palette.map(s=>s.hex)])];let n=0;
@@ -82,6 +83,7 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
       <button className="icon-button" disabled={off} aria-label="Scroll up" data-tip="Scroll up" onClick={()=>act({action:'scroll',up:true},'Scrolling…')}><ArrowUp size={16}/></button>
       <button className="icon-button" disabled={off} aria-label="Scroll down" data-tip="Scroll down" onClick={()=>act({action:'scroll'},'Scrolling…')}><ArrowDown size={16}/></button>
       <button className="button" disabled={off} onClick={async()=>{if(await act({action:'scheme',dark:!dark},'Switching…'))setDark(!dark)}}>{dark?<Sun size={15}/>:<Moon size={15}/>} {dark?'Light':'Dark'} device</button>
+      <button className="button" data-tip="Lay an 8px grid over the page, with a stronger line every 64px" aria-pressed={grid} disabled={!view} onClick={()=>setGrid(!grid)}><Grid3x3 size={15}/> Grid</button>
       <button className="button primary" data-tip="List the colours of the site as it looks now, and check its contrast" disabled={off||!view?.colors.length} onClick={scanView}><ScanSearch size={15}/> Scan this view</button>
       <button className="icon-button" aria-label="Close preview" data-tip="Close preview" onClick={onClose}><X size={16}/></button></div>
     {!!view?.controls.length&&<div className="preview-controls" role="group" aria-label="Theme controls found on the page"><span>Found on the page</span>{view.controls.map(c=><button className="button" key={c} disabled={off} onClick={()=>act({action:'press',control:c},'Switching…')}>{c}</button>)}</div>}
@@ -98,6 +100,7 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
         {i.fix&&<button className="button" disabled={off||waiting} onClick={()=>{const fix=i.fix!;setChanges(p=>p.map(c=>c.from===fix.from?fix:c))}}><i style={{background:i.fix.to}}/> Use {i.fix.to}</button>}</li>)}</ul></div>}
     </div>}
     <div className="preview-screen" ref={screen} data-sprayable aria-busy={!!busy}>{view&&<img src={view.image} width={1280} height={800} alt={`Current view of ${view.url}`} draggable={false} onClick={click}/>}
+      {grid&&view&&<span className="grid-lines" aria-hidden="true"/>}
       {comparing&&<><img className="preview-before" src={view!.before} width={1280} height={800} alt="The original colours" style={{clipPath:`inset(0 ${100-split}% 0 0)`}}/><span className="compare-line" style={{left:`${split}%`}}/><input className="compare-range" type="range" min={0} max={100} value={split} aria-label="How much of the original to show" onChange={e=>setSplit(Number(e.target.value))}/></>}</div>
     <p className="preview-note" role="status">{busy||(view?'Click the page to use its own theme or palette switches, then recolour or scan it. It closes after 90 seconds without use.':'')}</p>
     {error&&<p className="error-message" role="alert">{error}</p>}

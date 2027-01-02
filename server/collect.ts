@@ -369,6 +369,39 @@ export function inspect(tryFocus: boolean) {
   const cover = new Map<string, number>();
   for (const value of grid) cover.set(value, (cover.get(value) ?? 0) + 1 / grid.length);
 
+  // Spacing as the site set it, and left edges that almost line up.
+  type Space = { value: number; kind: string; at: string; count: number };
+  const spaces = new Map<string, Space>(), blocks: { el: Element; x: number }[] = [];
+  for (const el of els) {
+    if (!(el instanceof HTMLElement) || !shown(el) || el.matches('br,hr,option')) continue;
+    const style = getComputedStyle(el), set = el.computedStyleMap();
+    if (/^(inline|contents)$/.test(style.display)) continue;
+    const grid = /flex|grid/.test(style.display);
+    for (const prop of ['padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', ...(grid ? ['row-gap', 'column-gap'] : [])]) {
+      // `auto` and percentages follow the window, so they are not choices about spacing.
+      const given = set.get(prop) as { value?: number; unit?: string } | undefined;
+      if (given?.unit !== 'px' || typeof given.value !== 'number') continue;
+      const value = Math.round(Math.abs(given.value) * 100) / 100, kind = prop.split('-').find(w => w === 'padding' || w === 'margin' || w === 'gap')!, key = kind + value;
+      if (value <= 2) continue; // hairline nudges
+      const same = spaces.get(key);
+      if (same) same.count++; else spaces.set(key, { value, kind, at: name(el), count: 1 });
+    }
+    const box = el.getBoundingClientRect();
+    if (box.width >= 40 && box.height >= 12 && box.left >= 0 && box.right <= innerWidth + 1 && !/absolute|fixed/.test(style.position) && style.transform === 'none' && !el.parentElement?.closest('button,[role=button],table,pre')) blocks.push({ el, x: Math.round(box.left * 10) / 10 });
+  }
+  const lanes = new Map<number, number>();
+  for (const { x } of blocks) lanes.set(x, (lanes.get(x) ?? 0) + 1);
+  const common = [...lanes].filter(([, count]) => count >= 5).sort((a, b) => b[1] - a[1]).slice(0, 20), nearly = new Map<string, { x: number; near: number; at: string; count: number }>();
+  for (const { el, x } of blocks) {
+    if (lanes.get(x)! >= 5) continue;
+    // A gap of 1px is normally a border, and a small inset is normally meant unless a sibling keeps to the line.
+    const near = common.find(([lane]) => Math.abs(lane - x) > 1.5 && Math.abs(lane - x) <= 3.5)?.[0], parent = el.parentElement?.getBoundingClientRect().left ?? NaN;
+    if (near === undefined || Math.abs(parent - x) <= 1) continue;
+    if (Math.abs(parent - near) <= 1 && ![...el.parentElement!.children].some(e => e !== el && shown(e) && Math.abs(e.getBoundingClientRect().left - near) <= 1)) continue;
+    const key = `${x}|${near}`, same = nearly.get(key);
+    if (same) same.count++; else nearly.set(key, { x, near, at: name(el), count: 1 });
+  }
+
   // What changes on the element, or just around it, when it takes keyboard focus.
   const focus: { at: string; changed: boolean; native: boolean; marks: [string, string][] }[] = [];
   if (tryFocus) {
@@ -405,7 +438,7 @@ export function inspect(tryFocus: boolean) {
     body: hex(behind(document.body).colour), scheme, hints, meta: document.querySelector<HTMLMetaElement>('meta[name=color-scheme]')?.content ?? '',
     elements: every.length, cut: every.length > MAX, frames: [...document.querySelectorAll('iframe')].filter(shown).length, shadows: every.filter(el => el.shadowRoot).length,
     texts: [...texts.values()].sort((a, b) => b.count - a.count).slice(0, 400), missed, fields: [...fields.values()].slice(0, 60), surfaces: [...surfaces.values()].sort((a, b) => b.count - a.count).slice(0, 80),
-    statuses: [...statuses.values()], focus, tokens, cover: [...cover].sort((a, b) => b[1] - a[1]).slice(0, 30),
+    spaces: [...spaces.values()].sort((a, b) => b.count - a.count).slice(0, 120), nearly: [...nearly.values()].slice(0, 20), statuses: [...statuses.values()], focus, tokens, cover: [...cover].sort((a, b) => b[1] - a[1]).slice(0, 30),
   };
   document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== freeze);
   return result;

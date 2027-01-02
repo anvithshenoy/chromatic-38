@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Check, ChevronDown } from 'lucide-react';
 import { Help } from './Tip';
 import { hexToHsv, hsvToHex, type HSV } from './colorEngine';
@@ -69,4 +69,16 @@ export function ColourPicker({value,onChange,label='Pick base colour'}:{value:st
       <input className="picker-hue" type="range" min={0} max={359} value={Math.round(hsv.h)} aria-label="Hue" onChange={e=>set({...hsv,h:Number(e.target.value)})}/>
     </motion.div>}</AnimatePresence>
   </div>;
+}
+
+export const EASE=[.23,1,.32,1] as const;
+/** Opens by growing to its content. Closed content is gone, so it cannot be tabbed into. */
+export function Fold({open,id,children}:{open:boolean;id:string;children:React.ReactNode}){
+  const still=useReducedMotion();
+  return <AnimatePresence initial={false}>{open&&<motion.div className="fold" id={id} initial={{height:0,opacity:0}} animate={{height:'auto',opacity:1,transition:{duration:still?0:.22,ease:EASE}}} exit={{height:0,opacity:0,transition:{duration:still?0:.18,ease:EASE}}}>{children}</motion.div>}</AnimatePresence>;
+}
+/** A line of text that opens to show more. */
+export function Collapsible({label,className='',children}:{label:React.ReactNode;className?:string;children:React.ReactNode}){
+  const id=useId(),[open,setOpen]=useState(false);
+  return <div className={`collapsible ${className}`}><button type="button" className="fold-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}>{label}<ChevronDown size={16} aria-hidden="true"/></button><Fold open={open} id={id}>{children}</Fold></div>;
 }

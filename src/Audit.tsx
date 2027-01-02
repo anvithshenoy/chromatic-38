@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CircleCheck, CircleMinus, CircleX, Copy, Download, Info, TriangleAlert } from 'lucide-react';
-import { Select, Tabs } from './Controls';
-import { brandOf, exempt, exportSuggestion, isLarge, needFor, RULES, runAudit, shownRatio, STANDARD, suggestLight, TOKENS, type Finding, type Result, type Scan, type Severity, type SuggestionFormat, type TextPair, type Suggestion, type Theme, type Token } from './audit';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ChevronDown, CircleCheck, CircleMinus, CircleX, Copy, Download, Info, TriangleAlert } from 'lucide-react';
+import { Collapsible, EASE, Fold, Select, Tabs } from './Controls';
+import { brandOf, exempt, gridFit, gridOf, nearestSteps, onGrid, exportSuggestion, isLarge, needFor, RULES, runAudit, shownRatio, STANDARD, suggestLight, TOKENS, type Finding, type Grid, type Layout, type Result, type Scan, type Severity, type SuggestionFormat, type TextPair, type Suggestion, type Theme, type Token } from './audit';
 import { contrastRatio, inkOn } from './colorEngine';
 import { reportFile, reportName, themeName, type ReportFormat } from './report';
 
@@ -10,13 +11,43 @@ const MODES={light:'Light',dark:'Dark',mixed:'Mixed',unknown:'Unclear'} as const
 const FORMATS:readonly {value:SuggestionFormat;label:string;file:string;type:string}[]=[{value:'css',label:'CSS variables',file:'light-theme.css',type:'text/css'},{value:'json',label:'JSON tokens',file:'light-theme.json',type:'application/json'},{value:'tailwind',label:'Tailwind v4',file:'light-theme-tailwind.css',type:'text/css'}];
 const groups=[...new Set(RULES.map(r=>r.category))];
 
+const SETS=[['standard','Standard','The checks most sites need.',STANDARD],['measured','Measured only','Only limits set by WCAG. No opinions about the design.',RULES.filter(r=>r.kind==='objective').map(r=>r.id)],['all','Everything','Every check, including the stricter AAA level.',RULES.map(r=>r.id)]] as const;
+const same=(a:readonly string[],b:readonly string[])=>a.length===b.length&&a.every(id=>b.includes(id));
+
+/** What one check, or a group of them, found over every scanned theme, in a few words. */
+function Outcome({ids,runs}:{ids:readonly string[];runs:readonly Result[][]}){
+  const own=runs.flatMap(run=>run.filter(r=>ids.includes(r.rule.id))),found=own.flatMap(r=>r.findings),worst=(['error','warning','info'] as const).find(s=>found.some(f=>f.severity===s));
+  const [Icon,text]=worst?[SEVERITY[worst].icon,`${found.length} found`] as const:own.some(r=>r.status==='passed')?[CircleCheck,'Passed'] as const:own.some(r=>r.status==='nothing')?[CircleMinus,'Nothing to check'] as const:[null,''] as const;
+  return Icon&&<span className="rule-outcome"><Icon size={14} aria-hidden="true"/>{text}</span>;
+}
+
+/** A native checkbox with its mark drawn on top: a tick, or a dash when only part of a group is on. */
+function Tick({on,some=false,...rest}:{on:boolean;some?:boolean}&Pick<React.ComponentProps<'input'>,'onChange'|'aria-label'|'aria-describedby'>){
+  const still=useReducedMotion(),draw={duration:still?0:.18,ease:EASE};
+  return <span className="tick"><input type="checkbox" checked={on} ref={el=>{if(el)el.indeterminate=some}} {...rest}/>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><AnimatePresence initial={false}>{(on||some)&&<motion.path key={on?'tick':'dash'} d={on?'M3.5 8.4 6.7 11.5 12.5 4.9':'M4 8H12'} initial={{pathLength:0,opacity:0}} animate={{pathLength:1,opacity:1}} exit={{opacity:0}} transition={draw}/>}</AnimatePresence></svg></span>;
+}
+
+/** One group of checks: a switch for all of them, and the checks themselves underneath. */
+function RuleGroup({name,chosen,turn,runs,first}:{name:string;chosen:readonly string[];turn:(ids:readonly string[],on:boolean)=>void;runs:readonly Result[][];first:boolean}){
+  const id=useId(),[open,setOpen]=useState(first),rules=RULES.filter(r=>r.category===name),ids=rules.map(r=>r.id),on=ids.filter(i=>chosen.includes(i)).length;
+  return <li className="rule-group"><div className="rule-row">
+      <label className="rule-hit"><Tick on={on===ids.length} some={on>0&&on<ids.length} aria-label={`All ${name.toLowerCase()} checks`} onChange={()=>turn(ids,on<ids.length)}/></label>
+      <button type="button" className="rule-open" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><strong>{name}</strong><span className="mono">{on} of {ids.length}</span><Outcome ids={ids} runs={runs}/><ChevronDown size={16} aria-hidden="true"/></button></div>
+    <Fold open={open} id={id}><div className="rule-list" role="group" aria-label={`${name} checks`}>{rules.map(r=><label key={r.id}><Tick on={chosen.includes(r.id)} aria-describedby={`rule-${r.id}`} onChange={()=>turn([r.id],!chosen.includes(r.id))}/>
+      <span><span className="rule-name"><strong>{r.title}</strong><Outcome ids={[r.id]} runs={runs}/></span><span id={`rule-${r.id}`}>{r.about} <small>{r.kind==='objective'?'Measured':'Opinion'}</small></span></span></label>)}</div></Fold></li>;
+}
+
 /** Which checks to run. They run here on what was measured, so a change shows at once. */
-export function RulePicker({chosen,onChange}:{chosen:readonly string[];onChange:(ids:string[])=>void}){
-  const toggle=(id:string)=>onChange(RULES.filter(r=>r.id===id?!chosen.includes(id):chosen.includes(r.id)).map(r=>r.id));
-  return <details className="rules"><summary>Checks to run <span className="mono">{chosen.length} of {RULES.length}</span></summary>
-    <div className="button-row"><button type="button" className="button" disabled={chosen.length===RULES.length} onClick={()=>onChange(RULES.map(r=>r.id))}>Select all</button><button type="button" className="button" disabled={!chosen.length} onClick={()=>onChange([])}>Clear</button><button type="button" className="button" onClick={()=>onChange([...STANDARD])}>Reset</button></div>
-    <div className="rule-groups">{groups.map(g=><fieldset key={g}><legend>{g}</legend>{RULES.filter(r=>r.category===g).map(r=><label key={r.id}><input type="checkbox" checked={chosen.includes(r.id)} onChange={()=>toggle(r.id)}/><span><strong>{r.title}</strong> <small>{r.kind==='objective'?'Measured':'Opinion'}</small><br/>{r.about}</span></label>)}</fieldset>)}</div>
-  </details>;
+export function RulePicker({chosen,onChange,scan}:{chosen:readonly string[];onChange:(ids:string[])=>void;scan?:Scan|null}){
+  const id=useId(),[open,setOpen]=useState(false),themes=scan?.themes,runs=useMemo(()=>themes?.map(t=>runAudit(t,themes,chosen))??[],[themes,chosen]),set=SETS.find(([,,,ids])=>same(ids,chosen));
+  const turn=(ids:readonly string[],on:boolean)=>onChange(RULES.filter(r=>ids.includes(r.id)?on:chosen.includes(r.id)).map(r=>r.id));
+  return <div className="rules"><button type="button" className="rules-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><strong>Checks to run</strong><span className="mono">{set?`${set[1]}, `:''}{chosen.length} of {RULES.length}</span><ChevronDown size={18} aria-hidden="true"/></button>
+    <Fold open={open} id={id}><div className="rules-head"><Tabs id="rules-mark" label="Sets of checks" options={SETS.map(([key,name,about])=>[key,name,about] as const)} value={set?.[0]??'own' as string} onChange={key=>onChange([...SETS.find(s=>s[0]===key)![3]])}/>
+      <button type="button" className="underline-link" disabled={!chosen.length} onClick={()=>onChange([])}>Clear all</button>
+      <p role="status">{chosen.length?set?.[2]??'Your own choice. It is remembered in this browser.':'Nothing is chosen, so a scan lists colours and contrast but reports no findings.'}</p></div>
+    <ul className="rule-groups">{groups.map((g,i)=><RuleGroup key={g} name={g} chosen={chosen} turn={turn} runs={runs} first={!i}/>)}</ul></Fold>
+  </div>;
 }
 
 const Dot=({hex}:{hex:string})=><i className="dot" style={{background:hex}}/>;
@@ -25,8 +56,8 @@ function Findings({results}:{results:readonly Result[]}){
   const [severity,setSeverity]=useState<Severity|'all'>('all'),[category,setCategory]=useState('all');
   const all=results.flatMap(r=>r.findings),order={error:0,warning:1,info:2},list=all.filter(f=>(severity==='all'||f.severity===severity)&&(category==='all'||f.category===category)).sort((a,b)=>order[a.severity]-order[b.severity]);
   const named=(status:Result['status'])=>results.filter(r=>r.status===status).map(r=>r.rule.title).join(', ');
-  const row=(f:Finding)=>{const {icon:Icon,label}=SEVERITY[f.severity];return <li key={f.id}><details><summary><span className="level"><Icon size={16} aria-hidden="true"/>{label}</span>{f.pair&&<span className="aa" aria-hidden="true" style={{color:f.pair.text,background:f.pair.background}}>Aa</span>}{!f.pair&&f.colours&&<span className="dots" aria-hidden="true">{f.colours.slice(0,4).map((c,i)=><Dot key={i} hex={c}/>)}</span>}<span className="finding-title">{f.title}</span>{f.ratio!==undefined&&<span className="mono">{shownRatio(f.ratio)}:1, needs {f.need}</span>}</summary>
-    <div className="finding-body"><p>{f.about}</p><p><strong>What to do:</strong> {f.advice}</p>{f.at&&<p className="mono">{f.at}{(f.count??1)>1&&`, ${f.count} places`}</p>}<p className="mono">{f.category} · {f.kind==='objective'?'Measured against WCAG 2.2':'Opinion, not a WCAG failure'} · {Math.round(f.confidence*100)}% sure · {f.automatic?'A colour change fixes it':'Needs a design decision'}</p></div></details></li>};
+  const row=(f:Finding)=>{const {icon:Icon,label}=SEVERITY[f.severity];return <li key={f.id}><Collapsible label={<><span className="level"><Icon size={16} aria-hidden="true"/>{label}</span>{f.pair&&<span className="aa" aria-hidden="true" style={{color:f.pair.text,background:f.pair.background}}>Aa</span>}{!f.pair&&f.colours&&<span className="dots" aria-hidden="true">{f.colours.slice(0,4).map((c,i)=><Dot key={i} hex={c}/>)}</span>}<span className="finding-title">{f.title}</span>{f.ratio!==undefined&&<span className="mono">{shownRatio(f.ratio)}:1, needs {f.need}</span>}</>}>
+    <div className="finding-body"><p>{f.about}</p><p><strong>What to do:</strong> {f.advice}</p>{f.at&&<p className="mono">{f.at}{(f.count??1)>1&&`, ${f.count} places`}</p>}<p className="mono">{f.category} · {f.kind==='objective'?'Measured against WCAG 2.2':'Opinion, not a WCAG failure'} · {Math.round(f.confidence*100)}% sure · {f.automatic?'A colour change fixes it':'Needs a design decision'}</p></div></Collapsible></li>};
   return <section aria-label="Findings"><div className="audit-head"><h3>Findings</h3><div className="audit-filters"><Select label="Show" value={severity} options={[{value:'all',label:'Everything'},...(['error','warning','info'] as const).map(s=>({value:s,label:`${SEVERITY[s].label} (${all.filter(f=>f.severity===s).length})`}))]} onChange={setSeverity}/><Select label="Category" value={category} options={[{value:'all',label:'All'},...groups.map(g=>({value:g,label:g}))]} onChange={setCategory}/></div></div>
     {list.length?<ul className="findings">{list.map(row)}</ul>:<p className="audit-empty">{all.length?'Nothing matches these filters.':results.some(r=>r.status==='passed')?'The checks that ran found nothing wrong.':'No check has run. Choose some under “Checks to run”.'}</p>}
     <dl className="rule-status">{([['passed','Passed'],['nothing','Nothing to check'],['skipped','Not run']] as const).map(([status,label])=>named(status)&&<div key={status}><dt>{status==='passed'?<CircleCheck size={15} aria-hidden="true"/>:<CircleMinus size={15} aria-hidden="true"/>}{label}</dt><dd>{named(status)}</dd></div>)}</dl>
@@ -48,8 +79,20 @@ function Pairs({theme}:{theme:Theme}){
 
 const Inventory=({theme}:{theme:Theme})=><section aria-label="Colour inventory"><div className="audit-head"><h3>Where each colour is used</h3></div>
   <ul className="pair-rows inventory">{theme.colors.map(c=><li key={c.hex}><span className="pair-sample mono" style={{color:inkOn(c.hex),background:c.hex}}>{c.hex}</span><span>{c.role}<br/><span className="mono">{c.confidence?`${Math.round(c.confidence*100)}% sure`:'Role not clear'}</span></span><span className="mono">Found {c.count} {c.count===1?'time':'times'}<br/>{(c.share??0)>=.005?`About ${Math.round(c.share!*100)}% of the page`:'Small areas only'}</span><span className="mono">{c.at?.join(', ')}</span></li>)}</ul>
-  {theme.tokens.length>0&&<details className="audit-more"><summary>{theme.tokens.length} colour variables in the site's CSS</summary><ul className="token-list">{theme.tokens.map(t=><li key={t.name}><Dot hex={t.hex}/><span className="mono">{t.name}</span><span className="mono">{t.value}</span></li>)}</ul></details>}
+  {theme.tokens.length>0&&<Collapsible className="audit-more" label={`${theme.tokens.length} colour variables in the site's CSS`}><ul className="token-list">{theme.tokens.map(t=><li key={t.name}><Dot hex={t.hex}/><span className="mono">{t.name}</span><span className="mono">{t.value}</span></li>)}</ul></Collapsible>}
 </section>;
+
+const GRIDS=[['8','8 point','Every spacing is a multiple of 8px.'],['4','4 point','The half step of the 8 point grid, for small parts.']] as const;
+function Spacing({layout}:{layout:Layout}){
+  const [grid,setGrid]=useState<Grid>(()=>gridOf(layout.spaces)),[more,setMore]=useState(false),fit=Math.round(gridFit(layout.spaces,grid)*100);
+  const rows=useMemo(()=>{const by=new Map<number,{value:number;count:number;kinds:Set<string>;at:string}>();for(const s of layout.spaces){const row=by.get(s.value);if(row){row.count+=s.count;row.kinds.add(s.kind)}else by.set(s.value,{value:s.value,count:s.count,kinds:new Set([s.kind]),at:s.at})}return [...by.values()].sort((a,b)=>b.count-a.count)},[layout]);
+  const list=rows.slice(0,more?undefined:10).sort((a,b)=>a.value-b.value);
+  return <section aria-label="Spacing"><div className="audit-head"><div><h3>Spacing and the grid</h3><p role="status"><strong>{fit}%</strong> of the padding, margins and gaps sit on a {grid} point grid. This is a matter of design, not a WCAG limit.</p></div><Tabs id="grid-mark" label="Grid" options={GRIDS} value={String(grid) as '4'|'8'} onChange={v=>setGrid(Number(v) as Grid)}/></div>
+    <ul className="pair-rows spacing" style={{'--grid':`${grid}px`} as React.CSSProperties}>{list.map(r=>{const on=onGrid(r.value,grid);return <li key={r.value}><span className="space-bar" aria-hidden="true"><i data-off={!on||undefined} style={{width:`${r.value}px`}}/></span><strong>{r.value}px</strong><span className="mono">{[...r.kinds].join(', ')}, used {r.count} {r.count===1?'time':'times'}<br/>{r.at}</span><span className="level">{on?<CircleCheck size={16} aria-hidden="true"/>:<CircleMinus size={16} aria-hidden="true"/>}{on?'On the grid':'Off'}{!on&&<small>nearest {nearestSteps(r.value,grid)}</small>}</span></li>})}</ul>
+    {rows.length>10&&<button className="button" aria-expanded={more} onClick={()=>setMore(!more)}>{more?'Show fewer':`Show all ${rows.length}`}</button>}
+    <p className="audit-note">To see the page itself under the grid, press Open preview at the top, then Grid.</p>
+  </section>;
+}
 
 const LABELS:Record<Token,string>={canvas:'Page',surface:'Cards','surface-subtle':'Grouped areas','surface-raised':'Menus and dialogs','surface-sunken':'Fields and code',border:'Hairlines','border-strong':'Field edges',text:'Main text','text-secondary':'Secondary text','text-tertiary':'Quiet text',accent:'Main action','on-accent':'Text on the action','accent-text':'Links',focus:'Focus ring',success:'Success',warning:'Warning',error:'Error',info:'Information'};
 const REPORTS:readonly {value:ReportFormat;label:string;about:string}[]=[{value:'pdf',label:'PDF',about:'To read, print or send. Your print window opens: choose “Save as PDF” there.'},{value:'md',label:'Markdown',about:'A checklist for a developer or a coding agent, with selectors and exact colours.'},{value:'json',label:'JSON',about:'Every measurement as data, for scripts and agents.'},{value:'html',label:'Web page',about:'The PDF\'s contents as one file that opens in any browser.'}];
@@ -97,14 +140,15 @@ export default function Audit({scan,chosen,onSave,onCopy}:{scan:Scan;chosen:read
   if(!theme||!made)return <p className="audit-note">{scan.note?'The contrast checks need a live scan. Sample data has colours only.':'This scan has colours only, without contrast checks. The scan service may need updating.'}</p>;
   const count=(s:Severity)=>results.flatMap(r=>r.findings).filter(f=>f.severity===s).length;
   return <section className="card audit" aria-label="Colour audit">
-    <div className="audit-head"><div><h2>How the colours work</h2><p>This checks colour and contrast only. A clean result does not mean the site meets WCAG.</p></div>{themes.length>1&&<Tabs id="theme-mark" label="Theme" options={themes.map((t,i)=>[String(i),`${themeName(t,themes)} theme`,t.how] as const)} value={String(index)} onChange={v=>setIndex(Number(v))}/>}</div>
+    <div className="audit-head"><div><h2>How the colours work</h2><p>This checks colour, contrast and spacing only. A clean result does not mean the site meets WCAG.</p></div>{themes.length>1&&<Tabs id="theme-mark" label="Theme" options={themes.map((t,i)=>[String(i),`${themeName(t,themes)} theme`,t.how] as const)} value={String(index)} onChange={v=>setIndex(Number(v))}/>}</div>
     <dl className="audit-facts">{([['Theme',MODES[theme.mode]],['Colours',theme.colors.length],['Elements read',theme.elements.toLocaleString()],['Problems',count('error')],['To check',count('warning')],['Notes',count('info')]] as const).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-    <details className="audit-more"><summary>How this was worked out</summary><ul><li>{theme.how}, in a window of {theme.viewport.width} × {theme.viewport.height}.</li>{scan.scannedAt&&<li>Scanned {new Date(scan.scannedAt).toLocaleString()}{scan.ms?`, in ${(scan.ms/1000).toFixed(1)} seconds`:''}.</li>}{theme.evidence.map(e=><li key={e}>{e}.</li>)}<li>Hover, pressed and selected states were not tried.</li></ul></details>
+    <Collapsible className="audit-more" label="How this was worked out"><ul><li>{theme.how}, in a window of {theme.viewport.width} × {theme.viewport.height}.</li>{scan.scannedAt&&<li>Scanned {new Date(scan.scannedAt).toLocaleString()}{scan.ms?`, in ${(scan.ms/1000).toFixed(1)} seconds`:''}.</li>}{theme.evidence.map(e=><li key={e}>{e}.</li>)}<li>Hover, pressed and selected states were not tried.</li></ul></Collapsible>
     {[...(scan.notes??[]),...theme.notes].map(n=><p className="audit-note" key={n}>{n}</p>)}
     <Report scan={scan} chosen={chosen} suggestion={made} onSave={onSave} onCopy={onCopy}/>
     <Findings key={`f${index}`} results={results}/>
     <Pairs key={`p${index}`} theme={theme}/>
     <Inventory theme={theme}/>
+    {!!theme.layout?.spaces.length&&<Spacing layout={theme.layout}/>}
     <Suggested scan={light} made={made} setPicked={setPicked} onSave={onSave} onCopy={onCopy}/>
   </section>;
 }

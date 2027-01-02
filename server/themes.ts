@@ -1,5 +1,5 @@
 import type { Page } from 'playwright-core';
-import type { Edge, Focus, Mode, Status, Surface, TextPair, Theme } from '../src/audit.ts';
+import type { Edge, Focus, Mode, Space, Status, Surface, TextPair, Theme } from '../src/audit.ts';
 import { needFor } from '../src/audit.ts';
 import { contrastRatio, hexToOklab, normalizeHex, oklabDistance } from '../src/colorEngine.ts';
 import { inspect, scrollThrough, settle, themeControls } from './collect.ts';
@@ -43,6 +43,8 @@ export function readTheme(input: unknown): Omit<Theme, 'how' | 'colors' | 'viewp
   const focus = rows(raw.focus, 15).map((f): Focus => ({ at: text(f.at), changed: f.changed === true, native: f.native === true, marks: list(f.marks, 12).flatMap((m): [string, string][] => { const [a, b] = Array.isArray(m) ? m.map(colour) : []; return a && b ? [[a, b]] : []; }) }));
   const statuses = rows(raw.statuses, 40).flatMap((s): Status[] => { const hex = colour(s.hex), tone = one(s.tone, TONES); return hex && tone ? [{ tone, hex, cue: s.cue === true, at: text(s.at) }] : []; });
   const tokens = list(raw.tokens, 300).flatMap(row => { const [name, value, hex] = Array.isArray(row) ? row as unknown[] : [], known = colour(hex); return known && /^--[\w-]{1,80}$/.test(String(name)) ? [{ name: String(name), value: text(value, 100), hex: known }] : []; });
+  const spaces = rows(raw.spaces, 120).flatMap((s): Space[] => { const kind = one(s.kind, ['padding', 'margin', 'gap']), value = number(s.value, 9999); return kind && value ? [{ value, kind, at: text(s.at), count: Math.max(1, number(s.count, 50_000)) }] : []; });
+  const nearly = rows(raw.nearly, 20).map(n => ({ x: number(n.x, 9999), near: number(n.near, 9999), at: text(n.at), count: Math.max(1, number(n.count, 5000)) }));
   const missed = (raw.missed ?? {}) as Row, scheme = text(raw.scheme, 30), meta = text(raw.meta, 30), share = (test: (l: number) => boolean) => Math.round(cover.reduce((n, [hex, part]) => n + (test(lightness(hex)) ? part : 0), 0) * 100);
   const evidence = [`Light colours cover about ${share(l => l >= .6)}% of the page and dark ones ${share(l => l < .6)}%`, `Page background ${canvas}`,
     ...(scheme && scheme !== 'normal' ? [`CSS color-scheme: ${scheme}`] : []), ...(meta ? [`color-scheme meta tag: ${meta}`] : []), ...list(raw.hints, 6).map(h => text(h, 80)).filter(Boolean)];
@@ -51,7 +53,7 @@ export function readTheme(input: unknown): Omit<Theme, 'how' | 'colors' | 'viewp
     ...(number(raw.frames, 999) ? [`${number(raw.frames, 999)} embedded frame(s) were not read.`] : []),
     ...(number(raw.shadows, 5000) ? [`${number(raw.shadows, 5000)} web component(s) with their own shadow tree were not read.`] : []),
   ];
-  return { mode, canvas, evidence, notes, elements: Math.min(5000, number(raw.elements, 1e6)), cover, texts, missed: { count: number(missed.count, 5000), at: list(missed.at, 5).map(a => text(a)) }, fields, surfaces, statuses, focus, tokens };
+  return { mode, canvas, evidence, notes, elements: Math.min(5000, number(raw.elements, 1e6)), cover, texts, missed: { count: number(missed.count, 5000), at: list(missed.at, 5).map(a => text(a)) }, fields, surfaces, statuses, focus, tokens, layout: { spaces, nearly } };
 }
 
 /** Reads the page as it stands. Focus is only tried where nobody is using the page. */

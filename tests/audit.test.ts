@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { contrastRatio, normalizeHex } from '../src/colorEngine.ts';
-import { exportSuggestion, isLarge, needFor, readRules, RULES, runAudit, shownRatio, STANDARD, suggestLight, TOKENS, type TextPair, type Theme } from '../src/audit.ts';
+import { exportSuggestion, gridFit, gridOf, nearestSteps, onGrid, toGrid, isLarge, needFor, readRules, RULES, runAudit, shownRatio, STANDARD, suggestLight, TOKENS, type Space, type TextPair, type Theme } from '../src/audit.ts';
 import { judgeMode, pickControl, readTheme } from '../server/themes.ts';
 import { summarise } from '../server/scan.ts';
 
@@ -115,4 +115,19 @@ test('roles carry a confidence, and unclear ones carry none', () => {
   const [a, b] = summarise([...Array(9).fill({ hex: '#2477f2', kind: 'action', at: 'a.btn' }), { hex: '#aaaaaa', kind: 'graphic' }]);
   assert.ok(a.confidence === 1 && a.at[0] === 'a.btn');
   assert.equal(b.confidence, 0);
+});
+
+test('the grid is found from the spacing in use, and only strays from it are named', () => {
+  const space = (value: number, count = 5): Space => ({ value, count, kind: 'padding', at: `p${value}` }), on = (spaces: Space[], id = 'spacing-grid') => run(theme({ layout: { spaces, nearly: [] } }), id);
+  assert.deepEqual([onGrid(16.4, 8), onGrid(12, 8), onGrid(12, 4), toGrid(13, 4), toGrid(3, 8)], [true, false, true, 12, 8]);
+  assert.deepEqual([nearestSteps(6, 4), nearestSteps(13, 4), nearestSteps(3, 4), nearestSteps(12, 8)], ['4px or 8px', '12px', '4px', '8px or 16px']);
+  assert.equal(gridFit([], 8), 0);
+  assert.deepEqual([gridOf([space(8), space(16)]), gridOf([space(8), space(12)])], [8, 4]);
+  assert.equal(on([space(8), space(16)]).status, 'passed');
+  const stray = on([space(8, 20), space(13)]).findings;
+  assert.deepEqual(stray.map(f => [f.severity, f.at, f.count]), [['info', 'p13', 5]]); assert.match(stray[0].advice, /16px/);
+  assert.match(on([space(7), space(13), space(16)]).findings[0].title, /does not follow/);
+  assert.equal(on([]).status, 'nothing');
+  assert.equal(on(Array.from({ length: 15 }, (_, i) => space(8 * (i + 1))), 'spacing-scale').status, 'found');
+  assert.equal(run(theme(), 'spacing-grid').status, 'nothing'); // a scan service from before layout was read
 });

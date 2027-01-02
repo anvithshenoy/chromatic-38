@@ -43,8 +43,20 @@ test('photo, wheel, locks, going back, and art work in a browser', { timeout: 60
 
   // The theme changes everywhere at once: nothing is left fading at its own speed.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const [theme, fading] = await page.evaluate(() => { const was = document.documentElement.dataset.theme; document.querySelector<HTMLElement>('.topbar button[aria-label^=Switch]')!.click(); return [document.documentElement.dataset.theme !== was, document.getAnimations().filter(a => a instanceof CSSTransition && /color|^--|background/.test(a.transitionProperty)).length]; });
-  assert.deepEqual([theme, fading], [true, 0]);
+  const press = () => document.querySelector<HTMLElement>('.topbar button[aria-label^=Switch]')!.click(), theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  const before = await theme();
+  const fading = page.evaluate(() => new Promise<number>(done => new MutationObserver((_, seen) => { seen.disconnect(); done(document.getAnimations().filter(a => a instanceof CSSTransition && /color|^--|background/.test(a.transitionProperty)).length); }).observe(document.documentElement, { attributeFilter: ['data-theme'] })));
+  await page.evaluate(press);
+  // In graffiti mode the window is sprayed over first, and the page changes behind the paint.
+  assert.equal(await page.locator('.screen-paint').count(), 1);
+  assert.equal(await fading, 0);
+  const after = await theme();
+  assert.notEqual(after, before);
+  await page.locator('.screen-paint').waitFor({ state: 'detached' });
+  // A second press before the window is covered calls the change off.
+  await page.evaluate(press); await page.evaluate(press);
+  await page.locator('.screen-paint').waitFor({ state: 'detached' });
+  assert.equal(await theme(), after);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`${root}art`);
   await page.locator('.artwork canvas').waitFor();

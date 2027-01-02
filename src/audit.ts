@@ -10,9 +10,13 @@ export type Surface={fill:string;outside:string;border?:string;shadow:boolean;ki
 export type Focus={at:string;changed:boolean;native:boolean;marks:[mark:string,against:string][]};
 export type Tone='success'|'warning'|'error'|'info';
 export type Status={tone:Tone;hex:string;cue:boolean;at:string};
+/** One spacing value, and how often the page sets it. */
+export type Space={value:number;kind:'padding'|'margin'|'gap';at:string;count:number};
+/** `nearly`: blocks whose left edge misses a line that others share by a few pixels. */
+export type Layout={spaces:Space[];nearly:{x:number;near:number;at:string;count:number}[]};
 export type Found=Scanned&{confidence?:number;share?:number;at?:string[]};
 /** `strays`: text that changed with the device's dark setting although the page stayed as it was. */
-export type Theme={mode:Mode;how:string;evidence:string[];canvas:string;viewport:{width:number;height:number};elements:number;colors:Found[];cover:[hex:string,share:number][];texts:TextPair[];missed:{count:number;at:string[]};fields:Edge[];surfaces:Surface[];statuses:Status[];focus:Focus[];tokens:{name:string;value:string;hex:string}[];notes:string[];strays?:TextPair[]};
+export type Theme={mode:Mode;how:string;evidence:string[];canvas:string;viewport:{width:number;height:number};elements:number;colors:Found[];cover:[hex:string,share:number][];texts:TextPair[];missed:{count:number;at:string[]};fields:Edge[];surfaces:Surface[];statuses:Status[];focus:Focus[];tokens:{name:string;value:string;hex:string}[];notes:string[];strays?:TextPair[];layout?:Layout};
 export type Scan={url:string;colors:Found[];note?:string;schemaVersion?:number;scannedAt?:string;ms?:number;themes?:Theme[];notes?:string[]};
 
 export const AA=4.5,AA_LARGE=3,NON_TEXT=3;
@@ -43,6 +47,19 @@ const readText=(texts:readonly TextPair[],need:(t:TextPair)=>number,draft:(t:Tex
   const ratio=contrastRatio(t.text,t.background),wanted=need(t);if(ratio>=wanted)return [];
   return [{severity:t.doubt?'warning':'error',title:`“${t.sample}” is hard to read`,about:`${Math.round(t.size*10)/10}px ${t.kind==='text'?'text':`${t.kind} text`} in ${t.text} on ${t.background} has ${shownRatio(ratio)}:1 and needs ${wanted}:1.${t.doubt?` ${DOUBTS[t.doubt]}`:''}`,at:t.at,count:t.count,pair:{text:t.text,background:t.background},ratio,need:wanted,advice:correction(t.text,t.background,wanted,t.faded),automatic:!t.doubt,...sure(t.doubt),...draft(t,ratio,wanted)} satisfies Draft];
 }).sort((a,b)=>a.ratio!/a.need!-b.ratio!/b.need!);
+
+export type Grid=4|8;
+/** Half a pixel either way is rounding, not a choice. */
+export const onGrid=(value:number,grid:Grid)=>Math.abs(value-Math.round(value/grid)*grid)<=.5;
+export const toGrid=(value:number,grid:Grid)=>Math.max(grid,Math.round(value/grid)*grid);
+/** The nearest step in words, or both when it is halfway: 6px could become 4 or 8. */
+export const nearestSteps=(value:number,grid:Grid)=>value>grid&&value%grid===grid/2?`${value-grid/2}px or ${value+grid/2}px`:`${toGrid(value,grid)}px`;
+/** How much of the page's spacing sits on a grid, from 0 to 1, counting every use. */
+export function gridFit(spaces:readonly Space[],grid:Grid){const all=spaces.reduce((n,s)=>n+s.count,0);return all?spaces.reduce((n,s)=>n+(onGrid(s.value,grid)?s.count:0),0)/all:0}
+/** The grid a page seems to follow. The 8 point grid allows 4 as a half step, so 4 is the fallback. */
+export const gridOf=(spaces:readonly Space[]):Grid=>gridFit(spaces,8)>=.8?8:4;
+/** Spacing is the same in both themes, so it is judged once. */
+const layoutOnce=(theme:Theme,all:readonly Theme[])=>all[0]===theme?theme.layout:undefined;
 
 /** Add a check by adding an entry. Nothing else has to change. */
 export const RULES:readonly Rule[]=[
@@ -112,6 +129,21 @@ export const RULES:readonly Rule[]=[
     check:(theme,all)=>{
       const other=all.find(t=>t!==theme),here=brandOf(theme),there=other&&brandOf(other);if(!here||!there)return null;
       return familyOf(here,[there])||familyOf(there,other.colors.filter(c=>chroma(c.hex)>=.06).map(c=>c.hex))&&other.colors.some(c=>familyOf(c.hex,[here]))?[]:[{severity:'info',title:'The main colour changes hue between themes',about:`It is ${nameColour(here)} ${here} here and ${nameColour(there)} ${there} in the other theme.`,colours:[here,there],advice:'Keep the hue and change only its lightness, unless the difference is meant.',automatic:false,confidence:.5}]}},
+  {id:'spacing-grid',category:'Layout',kind:'heuristic',title:'Spacing on the 8 point grid',about:'Padding, margins and gaps should step by 8px, or by 4px for small parts. Judged once, on the first theme.',standard:true,
+    check:(theme,all)=>{
+      const spaces=layoutOnce(theme,all)?.spaces;if(!spaces?.length)return null;
+      const grid=gridOf(spaces),fit=gridFit(spaces,grid),off=spaces.filter(s=>!onGrid(s.value,grid)).sort((a,b)=>b.count-a.count);
+      if(fit<.5)return [{severity:'info',title:'Spacing does not follow a 4 or 8 point grid',about:`Only ${percent(fit)} of it does. The most common values off the grid are ${off.slice(0,5).map(s=>`${s.value}px`).join(', ')}.`,at:off[0].at,advice:'Choose a short scale, such as 4, 8, 16, 24, 32, 48 and 64px, and move values to the nearest step. Spacing that scales with the window or the text size will not fit, and that can be fine.',automatic:false,confidence:.6}];
+      return off.filter(s=>s.count>1).slice(0,6).map(s=>({severity:'info',title:`${s.value}px ${s.kind} is off the ${grid} point grid`,about:`${percent(fit)} of the page's spacing is on a ${grid}px step, but this is not.`,at:s.at,count:s.count,advice:`Use ${nearestSteps(s.value,grid)}. Leave it if it scales with the window or the text size on purpose.`,automatic:false,confidence:.6}))}},
+  {id:'spacing-scale',category:'Layout',kind:'heuristic',title:'A short spacing scale',about:'A page reads as orderly when it repeats a few spacings. More than 14 different ones is a lot.',standard:true,
+    check:(theme,all)=>{
+      const spaces=layoutOnce(theme,all)?.spaces;if(!spaces?.length)return null;
+      const values=[...new Set(spaces.map(s=>s.value))].sort((a,b)=>a-b),once=values.filter(v=>spaces.reduce((n,s)=>n+(s.value===v?s.count:0),0)===1);
+      return values.length>14?[{severity:'info',title:`${values.length} different spacings`,about:`They run from ${values[0]}px to ${values[values.length-1]}px${once.length?`, and ${once.length} of them ${once.length===1?'is':'are'} used only once`:''}.`,advice:'Keep the ones used most and fold the rest into their nearest neighbour.',automatic:false,confidence:.5}]:[]}},
+  {id:'edges-align',category:'Layout',kind:'heuristic',title:'Left edges line up',about:'Finds blocks that miss a line shared by at least five others by 2 or 3px, which looks like a slip.',standard:true,
+    check:(theme,all)=>{
+      const layout=layoutOnce(theme,all);if(!layout?.spaces.length)return null;
+      return layout.nearly.slice(0,6).map(n=>({severity:'info',title:`An edge is ${Math.round(Math.abs(n.x-n.near)*10)/10}px out of line`,about:`It starts at ${n.x}px, while others start at ${n.near}px.`,at:n.at,count:n.count,advice:`Move it to ${n.near}px, or far enough away to look deliberate.`,automatic:false,confidence:.5}))}},
 ];
 export const STANDARD:readonly string[]=RULES.filter(r=>r.standard).map(r=>r.id);
 
