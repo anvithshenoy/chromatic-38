@@ -40,6 +40,9 @@ The 38% method is the signature feature, not the only supported rule. Do not red
 - Export palette as CSS variables or JSON.
 - Website scanner UI with live API mode and an explicit sample-data preview mode.
 - Scanned colour can be selected as a generator base.
+- Theme-aware colour audit. The server measures (`collect.ts`, `themes.ts`), the browser judges (`src/audit.ts`, pure). Rules are entries in `RULES`, chosen by the user and separate from the harmony rules. Opinions never report an error, text that cannot be measured is never a pass, and nothing claims WCAG compliance.
+- Audit report as PDF (print window), Markdown, JSON and HTML, all from `reportData` in `src/report.ts`. Text from the scanned site is untrusted: escape it in every format.
+- Suggested light theme with every pairing checked, a component preview, and CSS, JSON and Tailwind export.
 - Responsive layout and Space shortcut for random base colour.
 
 ## Colour theory requirements

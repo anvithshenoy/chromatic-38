@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { chromium, type Page } from 'playwright-core';
+import type { Theme } from '../src/audit.ts';
 import { hexToOklab, normalizeHex, oklabDistance } from '../src/colorEngine.ts';
 import { collectSamples, type Kind, type Sample } from './collect.ts';
 import { ScanError, parseTarget, proxyUrl, resolvePublic, startProxy } from './network.ts';
+import { bothThemes } from './themes.ts';
 
 const MAX_BODY = 4096;
 export const VIEW = { width: 1280, height: 800 };
@@ -15,15 +17,16 @@ const ROLE: Record<Kind, string> = { page: 'Page background', logo: 'Brand / log
 
 /** Clusters near-identical colours, ranks them and names a role. Samples come from the scanned page, so they are untrusted. */
 export function summarise(samples: unknown) {
-  const seen = new Map<string, { hex: string; count: number; score: number; kinds: Partial<Record<Kind, number>> }>();
+  const seen = new Map<string, { hex: string; count: number; score: number; kinds: Partial<Record<Kind, number>>; at: string[] }>();
   for (const sample of Array.isArray(samples) ? samples.slice(0, 50_000) as Partial<Sample>[] : []) {
     const hex = typeof sample?.hex === 'string' ? normalizeHex(sample.hex) : null, kind = sample?.kind;
     if (!hex || typeof kind !== 'string' || !Object.hasOwn(WEIGHT, kind)) continue;
-    const entry = seen.get(hex) ?? { hex, count: 0, score: 0, kinds: {} };
+    const entry = seen.get(hex) ?? { hex, count: 0, score: 0, kinds: {}, at: [] };
     // Neutrals dominate most pages by count, so saturated colours are weighted up.
     const { a, b } = hexToOklab(hex);
     const score = WEIGHT[kind] * (Math.hypot(a, b) > .04 ? 4 : 1);
     entry.count++; entry.score += score; entry.kinds[kind] = (entry.kinds[kind] ?? 0) + WEIGHT[kind];
+    if (typeof sample.at === 'string' && entry.at.length < 4 && !entry.at.includes(sample.at)) entry.at.push(sample.at.slice(0, 120));
     seen.set(hex, entry);
   }
   const clusters: (typeof seen extends Map<string, infer T> ? T : never)[] = [];
@@ -31,17 +34,34 @@ export function summarise(samples: unknown) {
     const near = clusters.find(c => oklabDistance(c.hex, entry.hex) < .02);
     if (!near) { clusters.push(entry); continue; }
     near.count += entry.count; near.score += entry.score;
+    near.at = [...new Set([...near.at, ...entry.at])].slice(0, 4);
     for (const kind of Object.keys(entry.kinds) as Kind[]) near.kinds[kind] = (near.kinds[kind] ?? 0) + entry.kinds[kind]!;
   }
-  return clusters.sort((x, y) => y.score - x.score).slice(0, MAX_COLOURS).map(({ hex, count, kinds }) => {
+  return clusters.sort((x, y) => y.score - x.score).slice(0, MAX_COLOURS).map(({ hex, count, kinds, at }) => {
     // The page background is measured directly, so it outranks roles inferred from how often a colour appears.
     const top = kinds.page ? 'page' : (Object.keys(kinds) as Kind[]).sort((x, y) => kinds[y]! - kinds[x]!)[0];
-    return { hex, role: ROLE[top], count };
+    // How much of the evidence agrees on the role, trusted less when there is little of it.
+    const total = (Object.values(kinds) as number[]).reduce((n, v) => n + v, 0), share = kinds[top]! / total;
+    const confidence = top === 'page' ? .95 : top === 'graphic' ? 0 : Math.round(share * Math.min(1, .55 + count * .05) * 100) / 100;
+    return { hex, role: ROLE[top], count, confidence, at };
   });
 }
 
 type Limits = { ms: number; bytes: number; requests: number; navigations: number };
 const SCAN: Limits = { ms: 30_000, bytes: 30e6, requests: 400, navigations: 5 };
+
+/** Decides which requests a scanned page may make. The proxy still checks where each one goes. */
+export async function guardRequests(page: Page, max: number, held: () => boolean) {
+  const main = page.mainFrame();
+  let requests = 0;
+  await page.context().route('**/*', route => {
+    const request = route.request(), type = request.resourceType();
+    // While the scanner works the page's theme switch, the page may not leave or load more pictures. 'aborted' keeps the current page.
+    if (held() && (type === 'image' || (request.isNavigationRequest() && request.frame() === main))) return route.abort('aborted');
+    const refused = ++requests > max || ['media', 'font'].includes(type) || (request.isNavigationRequest() && request.method() !== 'GET');
+    return refused ? route.abort() : route.continue();
+  });
+}
 
 /** Opens a site in its own sandboxed browser. `run` rejects as soon as any limit is hit; `close` always ends the work. */
 export async function openSite(input: unknown, limits: Limits) {
@@ -64,17 +84,15 @@ export async function openSite(input: unknown, limits: Limits) {
     await launching.then(b => b.close()).catch(() => {});
     proxy.close(); proxy.closeAllConnections();
   };
+  let held = false;
+  const hold = () => { held = true; };
   const load = async () => {
     const browser = await launching;
     const context = await browser.newContext({ viewport: VIEW, acceptDownloads: false, serviceWorkers: 'block', colorScheme: 'light', reducedMotion: 'reduce' });
     const page = await context.newPage();
     context.on('page', popup => { popup.close().catch(() => {}); });
-    let requests = 0, navigations = 0;
-    await context.route('**/*', route => {
-      const request = route.request();
-      const refused = ++requests > limits.requests || ['media', 'font'].includes(request.resourceType()) || (request.isNavigationRequest() && request.method() !== 'GET');
-      return refused ? route.abort() : route.continue();
-    });
+    let navigations = 0;
+    await guardRequests(page, limits.requests, () => held);
     page.on('framenavigated', frame => { if (frame === page.mainFrame() && ++navigations > limits.navigations) fail(new ScanError('That page redirects too many times.', 422)); });
     const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 20_000 })
       .catch(e => { console.error('[scan] navigation failed:', e); throw new ScanError('That website could not be loaded.', 502); });
@@ -83,15 +101,27 @@ export async function openSite(input: unknown, limits: Limits) {
     await page.waitForTimeout(500);
     return page;
   };
-  try { return { page: await run(load()), run, close }; }
+  try { return { page: await run(load()), run, close, hold }; }
   catch (e) { await close(); throw e; }
 }
 
 export const readColours = async (page: Page) => ({ url: page.url(), colors: summarise(await page.evaluate(collectSamples)) });
 
+/** The result's shape. Raise it when a field changes meaning or goes away; `url` and `colors` are as they were before versions. */
+export const SCHEMA = 2;
 export async function scan(input: unknown) {
-  const site = await openSite(input, SCAN);
-  try { return await site.run(readColours(site.page)); } finally { await site.close(); }
+  const started = Date.now(), site = await openSite(input, SCAN);
+  try {
+    const url = site.page.url(), themes: Theme[] = [], notes: string[] = [];
+    site.hold();
+    // Once one theme is read, running into a limit costs the other theme, not the whole scan.
+    await site.run(bothThemes(site.page, themes, notes)).catch(e => {
+      if (!themes.length) throw e;
+      if (!(e instanceof ScanError)) console.error('[scan] second theme:', e);
+      notes.push('The scan stopped early, so only one theme was checked.');
+    });
+    return { schemaVersion: SCHEMA, url, colors: themes[0].colors, scannedAt: new Date(started).toISOString(), ms: Date.now() - started, themes: [...themes], notes: [...notes] };
+  } finally { await site.close(); }
 }
 
 let active = 0, minute = 0, day = 0, today = 0;

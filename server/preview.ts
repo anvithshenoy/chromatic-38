@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { groupShades, hexToRgb, normalizeHex, overrideCss, recolour, rgbToHex, type Change, type Family, type Pair } from '../src/colorEngine.ts';
 import { repaint, textPairs, themeControls, type Listed } from './collect.ts';
 import { ScanError } from './network.ts';
-import { VIEW, countVisit, endpoint, openSite, readColours } from './scan.ts';
+import { SCHEMA, VIEW, countVisit, endpoint, openSite, readColours } from './scan.ts';
+import { lookAt } from './themes.ts';
 
 const MAX_SESSIONS = 3, IDLE_MS = 90_000, ACTION_MS = 15_000;
 const LIMITS = { ms: 300_000, bytes: 80e6, requests: 1500, navigations: 20 };
@@ -83,6 +84,10 @@ async function act(id: string, session: Session, body: Record<string, unknown>) 
   const { page } = session, changes = readChanges(body.changes);
   if (body.action === 'recolour') return show(id, session, changes);
   await page.evaluate(repaint, undefined); // the site's own switches must act on its own colours
+  if (body.action === 'inspect') {
+    const started = Date.now(), theme = await lookAt(page, 'As shown in the preview', false);
+    return { schemaVersion: SCHEMA, url: page.url(), colors: theme.colors, scannedAt: new Date(started).toISOString(), ms: Date.now() - started, themes: [theme], notes: ['Keyboard focus is not tried in a preview. Use Scan website for that.'] };
+  }
   switch (body.action) {
     case 'click': await page.mouse.click(inside(body.x, VIEW.width), inside(body.y, VIEW.height)); break;
     case 'scroll': await page.mouse.wheel(0, body.up === true ? -600 : 600); break;

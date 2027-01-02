@@ -2,7 +2,7 @@
 name: Scanner container
 on:
   push:
-    paths: [Dockerfile, .dockerignore, 'server/**', src/colorEngine.ts, package-lock.json, .github/workflows/scanner.yml]
+    paths: [Dockerfile, .dockerignore, 'server/**', src/colorEngine.ts, src/audit.ts, package-lock.json, .github/workflows/scanner.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
           docker run -d --name scanner --security-opt seccomp=unconfined --security-opt apparmor=unconfined --memory 2g -p 8787:8787 scanner
           sleep 3
           scan() { curl -sS -m 60 -X POST -H 'content-type: application/json' -d "{\"url\":\"$1\"}" http://127.0.0.1:8787/api/scan; echo; }
-          scan https://example.com | tee out; grep -q '"colors"' out
+          scan https://example.com | tee out; grep -q '"colors"' out; grep -q '"themes":\[{' out
           scan http://169.254.169.254/ | tee out; grep -q 'Only public websites' out
           docker stop -t 10 scanner && test "$(docker inspect -f '{{.State.ExitCode}}' scanner)" = 0
       - if: failure()

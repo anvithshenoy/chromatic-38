@@ -1,0 +1,110 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CircleCheck, CircleMinus, CircleX, Copy, Download, Info, TriangleAlert } from 'lucide-react';
+import { Select, Tabs } from './Controls';
+import { brandOf, exempt, exportSuggestion, isLarge, needFor, RULES, runAudit, shownRatio, STANDARD, suggestLight, TOKENS, type Finding, type Result, type Scan, type Severity, type SuggestionFormat, type TextPair, type Suggestion, type Theme, type Token } from './audit';
+import { contrastRatio, inkOn } from './colorEngine';
+import { reportFile, reportName, themeName, type ReportFormat } from './report';
+
+const SEVERITY:Record<Severity,{icon:typeof Info;label:string}>={error:{icon:CircleX,label:'Problem'},warning:{icon:TriangleAlert,label:'Check'},info:{icon:Info,label:'Note'}};
+const MODES={light:'Light',dark:'Dark',mixed:'Mixed',unknown:'Unclear'} as const,KINDS:Record<TextPair['kind'],string>={text:'Text',heading:'Headings',link:'Links',action:'Buttons',placeholder:'Placeholders',logo:'Logo',disabled:'Disabled'};
+const FORMATS:readonly {value:SuggestionFormat;label:string;file:string;type:string}[]=[{value:'css',label:'CSS variables',file:'light-theme.css',type:'text/css'},{value:'json',label:'JSON tokens',file:'light-theme.json',type:'application/json'},{value:'tailwind',label:'Tailwind v4',file:'light-theme-tailwind.css',type:'text/css'}];
+const groups=[...new Set(RULES.map(r=>r.category))];
+
+/** Which checks to run. They run here on what was measured, so a change shows at once. */
+export function RulePicker({chosen,onChange}:{chosen:readonly string[];onChange:(ids:string[])=>void}){
+  const toggle=(id:string)=>onChange(RULES.filter(r=>r.id===id?!chosen.includes(id):chosen.includes(r.id)).map(r=>r.id));
+  return <details className="rules"><summary>Checks to run <span className="mono">{chosen.length} of {RULES.length}</span></summary>
+    <div className="button-row"><button type="button" className="button" disabled={chosen.length===RULES.length} onClick={()=>onChange(RULES.map(r=>r.id))}>Select all</button><button type="button" className="button" disabled={!chosen.length} onClick={()=>onChange([])}>Clear</button><button type="button" className="button" onClick={()=>onChange([...STANDARD])}>Reset</button></div>
+    <div className="rule-groups">{groups.map(g=><fieldset key={g}><legend>{g}</legend>{RULES.filter(r=>r.category===g).map(r=><label key={r.id}><input type="checkbox" checked={chosen.includes(r.id)} onChange={()=>toggle(r.id)}/><span><strong>{r.title}</strong> <small>{r.kind==='objective'?'Measured':'Opinion'}</small><br/>{r.about}</span></label>)}</fieldset>)}</div>
+  </details>;
+}
+
+const Dot=({hex}:{hex:string})=><i className="dot" style={{background:hex}}/>;
+
+function Findings({results}:{results:readonly Result[]}){
+  const [severity,setSeverity]=useState<Severity|'all'>('all'),[category,setCategory]=useState('all');
+  const all=results.flatMap(r=>r.findings),order={error:0,warning:1,info:2},list=all.filter(f=>(severity==='all'||f.severity===severity)&&(category==='all'||f.category===category)).sort((a,b)=>order[a.severity]-order[b.severity]);
+  const named=(status:Result['status'])=>results.filter(r=>r.status===status).map(r=>r.rule.title).join(', ');
+  const row=(f:Finding)=>{const {icon:Icon,label}=SEVERITY[f.severity];return <li key={f.id}><details><summary><span className="level"><Icon size={16} aria-hidden="true"/>{label}</span>{f.pair&&<span className="aa" aria-hidden="true" style={{color:f.pair.text,background:f.pair.background}}>Aa</span>}{!f.pair&&f.colours&&<span className="dots" aria-hidden="true">{f.colours.slice(0,4).map((c,i)=><Dot key={i} hex={c}/>)}</span>}<span className="finding-title">{f.title}</span>{f.ratio!==undefined&&<span className="mono">{shownRatio(f.ratio)}:1, needs {f.need}</span>}</summary>
+    <div className="finding-body"><p>{f.about}</p><p><strong>What to do:</strong> {f.advice}</p>{f.at&&<p className="mono">{f.at}{(f.count??1)>1&&`, ${f.count} places`}</p>}<p className="mono">{f.category} · {f.kind==='objective'?'Measured against WCAG 2.2':'Opinion, not a WCAG failure'} · {Math.round(f.confidence*100)}% sure · {f.automatic?'A colour change fixes it':'Needs a design decision'}</p></div></details></li>};
+  return <section aria-label="Findings"><div className="audit-head"><h3>Findings</h3><div className="audit-filters"><Select label="Show" value={severity} options={[{value:'all',label:'Everything'},...(['error','warning','info'] as const).map(s=>({value:s,label:`${SEVERITY[s].label} (${all.filter(f=>f.severity===s).length})`}))]} onChange={setSeverity}/><Select label="Category" value={category} options={[{value:'all',label:'All'},...groups.map(g=>({value:g,label:g}))]} onChange={setCategory}/></div></div>
+    {list.length?<ul className="findings">{list.map(row)}</ul>:<p className="audit-empty">{all.length?'Nothing matches these filters.':results.some(r=>r.status==='passed')?'The checks that ran found nothing wrong.':'No check has run. Choose some under “Checks to run”.'}</p>}
+    <dl className="rule-status">{([['passed','Passed'],['nothing','Nothing to check'],['skipped','Not run']] as const).map(([status,label])=>named(status)&&<div key={status}><dt>{status==='passed'?<CircleCheck size={15} aria-hidden="true"/>:<CircleMinus size={15} aria-hidden="true"/>}{label}</dt><dd>{named(status)}</dd></div>)}</dl>
+  </section>;
+}
+
+type Verdict='fails'|'check'|'passes'|'exempt';
+const VERDICTS:Record<Verdict,{label:string;icon:typeof Info}>={fails:{label:'Fails',icon:CircleX},check:{label:'Check',icon:TriangleAlert},passes:{label:'Passes',icon:CircleCheck},exempt:{label:'Exempt',icon:CircleMinus}};
+function Pairs({theme}:{theme:Theme}){
+  const [show,setShow]=useState<'all'|'fails'|'passes'>('all'),[kind,setKind]=useState<TextPair['kind']|'all'>('all'),[more,setMore]=useState(false);
+  const rows=useMemo(()=>theme.texts.map(t=>{const ratio=contrastRatio(t.text,t.background),need=needFor(t),verdict:Verdict=exempt(t)?'exempt':ratio>=need?'passes':t.doubt?'check':'fails';return {t,ratio,need,verdict}}).sort((a,b)=>a.ratio/a.need-b.ratio/b.need),[theme]);
+  const list=rows.filter(r=>(kind==='all'||r.t.kind===kind)&&(show==='all'||(show==='passes'?r.verdict==='passes':r.verdict==='fails'||r.verdict==='check'))),kinds=[...new Set(theme.texts.map(t=>t.kind))];
+  return <section aria-label="Contrast"><div className="audit-head"><h3>Text and what is behind it</h3><div className="audit-filters"><Tabs id="pair-mark" label="Show pairs" options={[['all','All'],['fails','Failing'],['passes','Passing']]} value={show} onChange={setShow}/><Select label="Kind" value={kind} options={[{value:'all',label:'All'},...kinds.map(k=>({value:k,label:KINDS[k]}))]} onChange={setKind}/></div></div>
+    {list.length?<ul className="pair-rows">{list.slice(0,more?undefined:12).map(({t,ratio,need,verdict},i)=>{const {icon:Icon,label}=VERDICTS[verdict];return <li key={i}><span className="pair-sample" style={{color:t.text,background:t.background,fontWeight:t.weight}}>{t.sample}</span><span className="mono">{t.text} on {t.background}<br/>{t.at}</span><span className="mono">{KINDS[t.kind]}, {Math.round(t.size*10)/10}px{isLarge(t.size,t.weight)&&' (large)'}<br/>{t.count} {t.count===1?'place':'places'}</span><span className="level"><Icon size={16} aria-hidden="true"/>{label}<b>{shownRatio(ratio)}</b><small>{verdict==='exempt'?'no minimum':`needs ${need}`}</small></span></li>})}</ul>:<p className="audit-empty">No text pairs match.</p>}
+    {list.length>12&&<button className="button" aria-expanded={more} onClick={()=>setMore(!more)}>{more?'Show fewer':`Show all ${list.length}`}</button>}
+    {theme.missed.count>0&&<p className="audit-note">{theme.missed.count} {theme.missed.count===1?'piece':'pieces'} of text could not be measured, because a picture, video or gradient fill leaves no single colour to compare. Check {theme.missed.count===1?'it':'them'} by eye: <span className="mono">{theme.missed.at.join(', ')}</span></p>}
+  </section>;
+}
+
+const Inventory=({theme}:{theme:Theme})=><section aria-label="Colour inventory"><div className="audit-head"><h3>Where each colour is used</h3></div>
+  <ul className="pair-rows inventory">{theme.colors.map(c=><li key={c.hex}><span className="pair-sample mono" style={{color:inkOn(c.hex),background:c.hex}}>{c.hex}</span><span>{c.role}<br/><span className="mono">{c.confidence?`${Math.round(c.confidence*100)}% sure`:'Role not clear'}</span></span><span className="mono">Found {c.count} {c.count===1?'time':'times'}<br/>{(c.share??0)>=.005?`About ${Math.round(c.share!*100)}% of the page`:'Small areas only'}</span><span className="mono">{c.at?.join(', ')}</span></li>)}</ul>
+  {theme.tokens.length>0&&<details className="audit-more"><summary>{theme.tokens.length} colour variables in the site's CSS</summary><ul className="token-list">{theme.tokens.map(t=><li key={t.name}><Dot hex={t.hex}/><span className="mono">{t.name}</span><span className="mono">{t.value}</span></li>)}</ul></details>}
+</section>;
+
+const LABELS:Record<Token,string>={canvas:'Page',surface:'Cards','surface-subtle':'Grouped areas','surface-raised':'Menus and dialogs','surface-sunken':'Fields and code',border:'Hairlines','border-strong':'Field edges',text:'Main text','text-secondary':'Secondary text','text-tertiary':'Quiet text',accent:'Main action','on-accent':'Text on the action','accent-text':'Links',focus:'Focus ring',success:'Success',warning:'Warning',error:'Error',info:'Information'};
+const REPORTS:readonly {value:ReportFormat;label:string;about:string}[]=[{value:'pdf',label:'PDF',about:'To read, print or send. Your print window opens: choose “Save as PDF” there.'},{value:'md',label:'Markdown',about:'A checklist for a developer or a coding agent, with selectors and exact colours.'},{value:'json',label:'JSON',about:'Every measurement as data, for scripts and agents.'},{value:'html',label:'Web page',about:'The PDF\'s contents as one file that opens in any browser.'}];
+function Report({scan,chosen,suggestion,onSave,onCopy}:{scan:Scan;chosen:readonly string[];suggestion:Suggestion;onSave:(name:string,content:string,type:string)=>void;onCopy:(text:string,what:string)=>void}){
+  const [format,setFormat]=useState<ReportFormat>('pdf'),frame=useRef<HTMLIFrameElement|null>(null),name=reportName(scan);
+  useEffect(()=>()=>frame.current?.remove(),[]);
+  const print=()=>{
+    frame.current?.remove();
+    const page=frame.current=document.createElement('iframe');page.className='print-frame';page.title='Report to print';page.setAttribute('aria-hidden','true');page.tabIndex=-1;
+    page.setAttribute('sandbox','allow-same-origin allow-modals'); // no scripts: its words come from a stranger's website
+    page.onload=()=>{const title=document.title;document.title=name;page.contentWindow!.focus();page.contentWindow!.print();document.title=title}; // the title becomes the file name
+    page.srcdoc=reportFile('html',scan,chosen,suggestion);document.body.append(page);
+  };
+  const download=()=>{if(format==='pdf')print();else onSave(`${name}.${format}`,reportFile(format,scan,chosen,suggestion),{md:'text/markdown',json:'application/json',html:'text/html'}[format])};
+  return <section aria-label="Report"><div className="audit-head"><div><h3>Take the report with you</h3><p>{REPORTS.find(r=>r.value===format)!.about} It covers {scan.themes!.length>1?'both themes':'the theme that was scanned'}, with the checks you chose.</p></div>
+    <div className="export"><Select label="Format" value={format} options={REPORTS} onChange={setFormat}/>{format!=='pdf'&&format!=='html'&&<button className="button" onClick={()=>onCopy(reportFile(format,scan,chosen,suggestion),'Report')}><Copy size={15}/> Copy</button>}<button className="button primary" onClick={download}><Download size={15}/> {format==='pdf'?'Save as PDF':'Download'}</button></div></div></section>;
+}
+
+type Picked=Partial<Record<Token,string>>;
+function Suggested({scan,made,setPicked,onSave,onCopy}:{made:Suggestion;setPicked:React.Dispatch<React.SetStateAction<Picked>>;scan:{themes:readonly Theme[]};onSave:(name:string,content:string,type:string)=>void;onCopy:(text:string,what:string)=>void}){
+  const [format,setFormat]=useState<SuggestionFormat>('css');
+  const failing=made.checks.filter(c=>!c.passes),file=FORMATS.find(f=>f.value===format)!,vars=Object.fromEntries(TOKENS.map(t=>[`--k-${t}`,made.tokens[t]])) as React.CSSProperties;
+  return <section aria-label="Suggested light theme"><div className="audit-head"><div><h3>A light theme to try</h3><p>A proposal built from this site's colours{brandOf(scan.themes[0])?', keeping its main one':''}. It is not a copy of the original design.</p></div></div>
+    <div className="suggest">
+      <ul className="token-list">{TOKENS.map(t=><li key={t}><Dot hex={made.tokens[t]}/><div><strong>{LABELS[t]}</strong> <span className="mono">--{t} {made.tokens[t]}</span>{made.notes[t]&&<p>{made.notes[t]}</p>}{made.options[t]&&<div className="chips" role="group" aria-label={`Choices for ${LABELS[t].toLowerCase()}`}>{made.options[t]!.map(hex=><button key={hex} type="button" className="chip" style={{background:hex}} aria-pressed={made.tokens[t]===hex} aria-label={`Use ${hex}`} data-tip={hex} onClick={()=>setPicked(p=>{const next={...p,[t]:hex};if(t==='accent')delete next['accent-text'];return next})}/>)}</div>}</div></li>)}</ul>
+      <div className="suggest-side">
+        <div className="light-kit" style={vars} role="img" aria-label="Sample interface in the suggested colours: navigation, heading, card, buttons, field, statuses and a dialog">
+          <div className="lk-nav"><b>Studio</b><span>Work</span><span>About</span><u>Contact</u></div>
+          <p className="lk-title">Colour that holds up</p><p>Body text on the page, with a <u>link</u> in it.</p><p className="lk-muted">Secondary text, for dates and captions.</p>
+          <div className="lk-row"><span className="lk-button">Get started</span><span className="lk-button" data-second>Learn more</span><span className="lk-button" data-focus>Focused</span></div>
+          <div className="lk-card"><b>A card</b><p className="lk-muted">Grouped by tone and a hairline.</p><span className="lk-field">Your email</span><div className="lk-row">{(['success','warning','error','info'] as const).map(t=><span className="lk-badge" key={t} style={{color:`var(--k-${t})`}}>{LABELS[t]}</span>)}</div></div>
+          <div className="lk-dialog"><b>Leave this page?</b><p className="lk-quiet">Changes are not saved yet.</p><div className="lk-row"><span className="lk-button">Stay</span><span className="lk-button" data-second>Leave</span></div></div>
+        </div>
+        <p role="status" className="audit-note">{failing.length?<><TriangleAlert size={15} aria-hidden="true"/> {failing.length} of {made.checks.length} pairings fall short: {failing.slice(0,4).map(c=>`${c.label} (${c.text} on ${c.on}) ${shownRatio(c.ratio)}:1, needs ${c.need}`).join('; ')}.</>:<><CircleCheck size={15} aria-hidden="true"/> All {made.checks.length} pairings reach the contrast they need.</>}</p>
+        <div className="export"><Select label="Export as" value={format} options={FORMATS} onChange={setFormat}/><button className="button" onClick={()=>onCopy(exportSuggestion(format,made),file.label)}><Copy size={15}/> Copy</button><button className="button" onClick={()=>onSave(file.file,exportSuggestion(format,made),file.type)}><Download size={15}/> Download</button></div>
+      </div>
+    </div>
+  </section>;
+}
+
+/** What a scan says about how the site's colours work. */
+export default function Audit({scan,chosen,onSave,onCopy}:{scan:Scan;chosen:readonly string[];onSave:(name:string,content:string,type:string)=>void;onCopy:(text:string,what:string)=>void}){
+  const themes=useMemo(()=>scan.themes??[],[scan]),[index,setIndex]=useState(0),theme=themes[Math.min(index,themes.length-1)];
+  const results=useMemo(()=>theme?runAudit(theme,themes,chosen):[],[theme,themes,chosen]),light=useMemo(()=>({themes}),[themes]),[picked,setPicked]=useState<Picked>({}),made=useMemo(()=>themes.length?suggestLight(light,picked):null,[light,themes,picked]);
+  if(!theme||!made)return <p className="audit-note">{scan.note?'The contrast checks need a live scan. Sample data has colours only.':'This scan has colours only, without contrast checks. The scan service may need updating.'}</p>;
+  const count=(s:Severity)=>results.flatMap(r=>r.findings).filter(f=>f.severity===s).length;
+  return <section className="card audit" aria-label="Colour audit">
+    <div className="audit-head"><div><h2>How the colours work</h2><p>This checks colour and contrast only. A clean result does not mean the site meets WCAG.</p></div>{themes.length>1&&<Tabs id="theme-mark" label="Theme" options={themes.map((t,i)=>[String(i),`${themeName(t,themes)} theme`,t.how] as const)} value={String(index)} onChange={v=>setIndex(Number(v))}/>}</div>
+    <dl className="audit-facts">{([['Theme',MODES[theme.mode]],['Colours',theme.colors.length],['Elements read',theme.elements.toLocaleString()],['Problems',count('error')],['To check',count('warning')],['Notes',count('info')]] as const).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    <details className="audit-more"><summary>How this was worked out</summary><ul><li>{theme.how}, in a window of {theme.viewport.width} × {theme.viewport.height}.</li>{scan.scannedAt&&<li>Scanned {new Date(scan.scannedAt).toLocaleString()}{scan.ms?`, in ${(scan.ms/1000).toFixed(1)} seconds`:''}.</li>}{theme.evidence.map(e=><li key={e}>{e}.</li>)}<li>Hover, pressed and selected states were not tried.</li></ul></details>
+    {[...(scan.notes??[]),...theme.notes].map(n=><p className="audit-note" key={n}>{n}</p>)}
+    <Report scan={scan} chosen={chosen} suggestion={made} onSave={onSave} onCopy={onCopy}/>
+    <Findings key={`f${index}`} results={results}/>
+    <Pairs key={`p${index}`} theme={theme}/>
+    <Inventory theme={theme}/>
+    <Suggested scan={light} made={made} setPicked={setPicked} onSave={onSave} onCopy={onCopy}/>
+  </section>;
+}

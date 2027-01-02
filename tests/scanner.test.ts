@@ -65,7 +65,7 @@ test('summarise merges near-identical colours, ranks brand over neutrals and ign
     ...Array(3).fill({ hex: '#2477f2', kind: 'action' }), { hex: '#2578f2', kind: 'link' },
     { hex: 'url(x)', kind: 'text' }, { hex: '#123456', kind: 'constructor' }, null,
   ]);
-  assert.deepEqual(result, [
+  assert.deepEqual(result.map(({ hex, role, count }) => ({ hex, role, count })), [
     { hex: '#2477F2', role: 'Button / action', count: 4 },
     { hex: '#FFFFFF', role: 'Page background', count: 1 },
     { hex: '#222222', role: 'Body text', count: 20 },

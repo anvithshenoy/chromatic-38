@@ -15,6 +15,9 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - Save palettes locally; reopen or delete them.
 - Export CSS variables and JSON.
 - Live website scanner (server-side Chromium), plus a clearly labelled sample-data preview.
+- Colour audit of a scanned site, in light and dark when it has both: every text colour against what is really behind it, field edges, focus rings, surfaces, accents and status colours. Fourteen checks that can be switched on and off, with measured failures kept apart from opinions.
+- A report of the audit to download: PDF (through the browser's print window), Markdown checklist for developers and coding agents, JSON, or one web page.
+- A proposed light theme from the scanned colours, previewed on sample components, checked for contrast, and exported as CSS, JSON or Tailwind v4.
 - Sample website preview in four templates, coloured by the current palette or by a scan, with contrast checks.
 - 3D hero: one realistic spray can per swatch, painted and labelled with its colour. The cans unfold on load, turn when the palette changes and tilt with the pointer.
 - Spray paint: click a hero can, or the one docked in the corner of every page, and drag to paint. Paint sticks to the page and is lost on reload. Spraying the scanner preview recolours the colour you hit instead.
@@ -69,14 +72,32 @@ npm test   # needs Node 22.18+, which runs TypeScript directly
 
 In a preview, colours are grouped into families of shades. Changing one repaints the page, and **Copy CSS variables** gives the site's own `:root` variables with their new values, plus named tokens for changed colours that no variable covers. Images, iframes and shadow DOM are not repainted, and variables stored as bare channels (`210 40% 98%`) are exported as tokens instead of by name.
 
+### The audit
+
+1. `server/collect.ts` measures the open page: text and its backdrop after every layer, opacity and gradient; edges, surfaces, focus changes and CSS variables. It scrolls through once and waits for fades first.
+2. `server/themes.ts` treats that report as untrusted and checks it, judges light or dark by what covers the page, then looks for the other theme: first with the device set to dark, then by pressing the page's own switch (three tries at most). Meanwhile the page cannot navigate or load images. If the second theme fails or time runs out, the first is still returned, with a note.
+3. `src/audit.ts` runs the chosen checks in the browser, so changing them needs no new scan. To add a check, add an entry to `RULES`.
+
+The response keeps `url` and `colors`, and adds `schemaVersion` (2), `scannedAt`, `ms`, `notes` and `themes`. The site also works with a scan service that does not send them yet: it then shows colours only. **Publish the scanner again to get the audit** ([HOSTING.md](HOSTING.md)).
+
+Reports (`src/report.ts`) cover every scanned theme with the chosen checks. They quote text from the scanned site, so that text is escaped, and the Markdown and JSON tell agents to treat it as data.
+
+It is a colour and contrast check, not an accessibility certificate. What it does not do:
+
+- Text over pictures, video or gradient lettering is listed as not measured.
+- Where layers overlap it reads the page's structure, not its pixels, so those results say "Check". Coverage is an estimate too.
+- Hover, pressed and selected states are not tried, and focus is tried on 15 kinds of element at most.
+- It uses one window size, 1280 × 800. Iframes and shadow DOM are counted, not read.
+- A theme switch that loads a new page is not followed. Switch it in a preview, then press **Scan this view**.
+
 Limits per scan: 30 seconds, 30 MB, 400 requests, 5 navigations. Per service: 2 scans at once, 10 a minute per client address and `SCANS_PER_DAY` (1000) in total.
 
 Known limitations:
 
 - Rate limits are in memory and use the socket address. Behind a reverse proxy, or with several instances, rate-limit at the gateway.
 - Memory and CPU are not capped by the code. Set container limits, and restrict egress to public addresses as a second layer.
-- Sites that block automated browsers return an error. Roles are inferred from the page, so check them.
-- There is no screenshot-based fallback, and no confidence score.
+- Sites that block automated browsers return an error. Roles are inferred from the page and carry a confidence, so check the low ones.
+- There is no screenshot-based fallback.
 
 Read [`AGENT_BUILD_SPEC.md`](./AGENT_BUILD_SPEC.md) for the complete scanner architecture, SSRF controls, colour math, product roadmap, and agent instructions.
 
@@ -96,6 +117,8 @@ src/
   Photo.tsx        Photo to palette
   Check.tsx        Contrast matrix and colour vision
   Art.tsx, art.ts  Artwork and gradients
+  Audit.tsx, audit.ts  The scanner's checks and the proposed light theme
+  report.ts        The audit as Markdown, JSON and a printable page
   Compare.tsx      Two saved palettes side by side
   Tools.tsx, css.ts  Shadows, sizes, components, patterns and shapes, as CSS
   pairs.ts         Fonts, pairs, and whether two fonts get along
@@ -118,6 +141,7 @@ src/
 server/
   index.ts         Standalone scan service
   scan.ts          Request handling, browser, limits, colour ranking
+  themes.ts        Reads each theme of a page and checks its report
   preview.ts       Interactive preview sessions
   collect.ts       Colour and theme-control collection that runs inside the scanned page
   network.ts       Address checks and the filtering proxy

@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ColourPicker } from './Controls';
 import type { SprayEvent } from './Spray';
+import type { Scan } from './audit';
 import { contrastIssues, familyAt, familyOf, groupShades, normalizeHex, recolour, rgbToHex, siteTheme, type Change, type Family, type Pair, type Scanned, type Swatch } from './colorEngine';
 import { ArrowDown, ArrowUp, Columns2, Copy, Moon, ScanSearch, Sun, X } from 'lucide-react';
 
-export type ScanResult={url:string;colors:Scanned[];note?:string};
+export type ScanResult=Scan;
 type View={id:string;url:string;image:string;controls:string[];colors:Scanned[];css:string;pairs:Pair[];before?:string};
 
 export async function post<T>(path:string,body:object):Promise<T>{
@@ -45,6 +46,13 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
     catch(e){toast.error(e instanceof Error?e.message:'The preview failed.')}
     finally{setBusy('')}
   };
+  const scanView=async()=>{
+    setBusy('Scanning this view…');
+    // A scan service from before the audit does not know this action. It still has the colours.
+    try{onScan(await post<Scan>('/api/preview',{id:view!.id,action:'inspect'}).catch((e:Error)=>{if(e.message==='Unknown preview action.')return {url:view!.url,colors:view!.colors};throw e}));toast.success('Colours scanned',{description:'They are listed below the preview.'})}
+    catch(e){toast.error(e instanceof Error?e.message:'The scan failed.')}
+    finally{setBusy('')}
+  };
   // Dragging a picker changes colour constantly; repaint once it pauses and the last repaint is back.
   const waiting=JSON.stringify(changes)!==sent.current;
   useEffect(()=>{if(!view||busy||!waiting)return;const timer=setTimeout(()=>act({action:'recolour'},'Applying colours…'),250);return()=>clearTimeout(timer)});
@@ -74,7 +82,7 @@ export default function SitePreview({url,palette,onScan,onClose}:{url:string;pal
       <button className="icon-button" disabled={off} aria-label="Scroll up" data-tip="Scroll up" onClick={()=>act({action:'scroll',up:true},'Scrolling…')}><ArrowUp size={16}/></button>
       <button className="icon-button" disabled={off} aria-label="Scroll down" data-tip="Scroll down" onClick={()=>act({action:'scroll'},'Scrolling…')}><ArrowDown size={16}/></button>
       <button className="button" disabled={off} onClick={async()=>{if(await act({action:'scheme',dark:!dark},'Switching…'))setDark(!dark)}}>{dark?<Sun size={15}/>:<Moon size={15}/>} {dark?'Light':'Dark'} device</button>
-      <button className="button primary" data-tip="List the colours of the site as it looks now" disabled={off||!view?.colors.length} onClick={()=>{onScan({url:view!.url,colors:view!.colors});toast.success('Colours scanned',{description:'They are listed below the preview.'})}}><ScanSearch size={15}/> Scan this view</button>
+      <button className="button primary" data-tip="List the colours of the site as it looks now, and check its contrast" disabled={off||!view?.colors.length} onClick={scanView}><ScanSearch size={15}/> Scan this view</button>
       <button className="icon-button" aria-label="Close preview" data-tip="Close preview" onClick={onClose}><X size={16}/></button></div>
     {!!view?.controls.length&&<div className="preview-controls" role="group" aria-label="Theme controls found on the page"><span>Found on the page</span>{view.controls.map(c=><button className="button" key={c} disabled={off} onClick={()=>act({action:'press',control:c},'Switching…')}>{c}</button>)}</div>}
     {families.length>0&&<div className="recolour" role="group" aria-label="Recolour the website">
