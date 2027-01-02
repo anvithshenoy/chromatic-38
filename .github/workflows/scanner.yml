@@ -2,7 +2,7 @@
 name: Scanner container
 on:
   push:
-    paths: [Dockerfile, .dockerignore, 'server/**', src/colorEngine.ts, src/audit.ts, package-lock.json, .github/workflows/scanner.yml]
+    paths: [Dockerfile, .dockerignore, 'server/**', src/colorEngine.ts, src/audit.ts, src/fix.ts, package-lock.json, .github/workflows/scanner.yml]
   workflow_dispatch:
 permissions:
   contents: read

@@ -51,6 +51,7 @@ export function collectSamples(): Sample[] {
   for (const el of [...document.body.querySelectorAll('*')].slice(0, 5000)) {
     const rect = el.getBoundingClientRect();
     if (rect.width < 2 || rect.height < 2 || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    if (el.parentElement?.closest('pre')) continue; // the colours of code are not the site's own
     current = el;
     const style = getComputedStyle(el), under = backdrop(el.parentElement), own = backdrop(el);
     const action = el.matches('button,[role=button],input[type=submit],a[class*=btn i],a[class*=button i]');
@@ -152,6 +153,27 @@ export function repaint(next?: { colours: Record<string, string>; variables: Rec
   return listed;
 }
 
+/** Lays fixes over the page, or lifts them off, without the site's own transitions. Gives the places that are not on the page. */
+export function layFixes({ rules, on }: { rules?: [at: string, selector: string, css: string][]; on: boolean }): string[] {
+  const store = window as unknown as { chromatic38Fixes?: CSSStyleSheet };
+  if (rules) {
+    if (!store.chromatic38Fixes) {
+      const freeze = new CSSStyleSheet();
+      freeze.replaceSync('*,*::before,*::after{transition:none!important}');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, freeze, store.chromatic38Fixes = new CSSStyleSheet()];
+    }
+    store.chromatic38Fixes.replaceSync(rules.map(([, , css]) => css).join('\n'));
+  }
+  if (store.chromatic38Fixes) store.chromatic38Fixes.disabled = !on;
+  return (rules ?? []).filter(([, selector]) => !document.querySelector(selector)).map(([at]) => at);
+}
+/** How far down the page the first visible match is, so the pictures can open on something that changed. */
+export function toFirst(selectors: string[]): number {
+  const first = selectors.flatMap(s => [...document.querySelectorAll(s)]).find(el => { const box = el.getBoundingClientRect(); return box.width > 1 && box.height > 1 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }); });
+  first?.scrollIntoView({ block: 'center', behavior: 'instant' }); // for pages that scroll inside a box
+  return first ? first.getBoundingClientRect().top + scrollY : 0;
+}
+
 /** Text and the solid colour behind it, for contrast checks. Runs inside the scanned page. */
 export function textPairs(): { text: number[]; background: number[]; large: boolean; count: number; sample: string }[] {
   type Rgba = [number, number, number, number];
@@ -205,8 +227,76 @@ export async function scrollThrough() {
 
 /** Waits for fades to end, so nothing is measured halfway. Endless animations are not waited for. Runs inside the scanned page. */
 export async function settle() {
+  const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
   const ending = document.getAnimations().filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime));
-  await Promise.race([Promise.allSettled(ending.map(a => a.finished)), new Promise(done => setTimeout(done, 1500))]);
+  // A script that fades things in writes each step into the style attribute, which the browser does not list as an animation.
+  const levels = () => [...document.querySelectorAll<HTMLElement>('[style*=opacity]')].map(e => e.style.opacity).join();
+  const scripted = async () => { for (let was = levels(), i = 0; i < 10; i++) { await wait(150); const now = levels(); if (now === was) return; was = now; } };
+  await Promise.race([Promise.allSettled([scripted(), ...ending.map(a => a.finished)]), wait(1500)]);
+}
+
+/** Shows what is still waiting for its scroll effect, so it can be read and pictured as it will look. `hideWaiting` puts it back. Runs inside the scanned page. */
+export function showWaiting() {
+  const found = [...document.body.querySelectorAll<HTMLElement>('*')].slice(0, 5000).filter(el => {
+    const style = getComputedStyle(el), opacity = Number(style.opacity);
+    if (!(el instanceof HTMLElement) || opacity >= .05 || /absolute|fixed/.test(style.position) || style.pointerEvents === 'none' || style.visibility !== 'visible' || el.closest('[aria-hidden=true],[inert]')) return false;
+    // At exactly 0 it may as well be meant to stay hidden, such as a button that shows on hover, unless an effect has marked it.
+    if (!opacity && !el.style.opacity && !el.matches('[data-aos],[class*=reveal i],[class*=fade i],[class*=animate i],[class*=in-view i],.wow')) return false;
+    const box = el.getBoundingClientRect();
+    return box.width >= 12 && box.height >= 8 && !!(el.innerText.trim() || el.querySelector('svg,img'));
+  });
+  if (!found.length) return 0;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('[data-chromatic-waiting]{opacity:1!important;transition:none!important}');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  for (const el of found) el.setAttribute('data-chromatic-waiting', '');
+  return found.length;
+}
+export function hideWaiting() {
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => !(sheet.cssRules[0] instanceof CSSStyleRule && sheet.cssRules[0].selectorText === '[data-chromatic-waiting]'));
+  for (const el of document.querySelectorAll('[data-chromatic-waiting]')) el.removeAttribute('data-chromatic-waiting');
+}
+
+/** Icons that take up room but draw nothing, even once they have been scrolled to. Returns null when the page has no icons. Runs inside the scanned page. */
+export async function emptyIcons() {
+  const SHAPES = 'path,line,polyline,polygon,circle,ellipse,rect', wait = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const solid = (paint: string, opacity: string) => paint !== 'none' && Number(opacity) > .05 && !/(,|\/)\s*0(\.0\d*)?%?\s*\)$|^transparent$/.test(paint.startsWith('rgb(') ? '' : paint);
+  /** The trick behind icons that draw themselves: one dash as long as the line, pushed out of sight or given no length. */
+  const dashed = (el: SVGGeometryElement, style: CSSStyleDeclaration) => {
+    const parts = style.strokeDasharray === 'none' ? [] : style.strokeDasharray.split(/[\s,]+/).map(parseFloat);
+    if (!parts.length || parts.every(n => !n)) return false;
+    if (parts.every((n, i) => i % 2 || !n) && parts.length % 2 === 0) return true;
+    if (parts.length > 2) return false;
+    const on = parts[0], period = on + (parts[1] ?? on), length = Number(el.getAttribute('pathLength')) || el.getTotalLength(), start = ((-parseFloat(style.strokeDashoffset) % period) + period) % period;
+    return start >= length - .01 && start + on - period <= .01;
+  };
+  const drawn = (el: Element) => {
+    if (!(el instanceof SVGGeometryElement)) return true;
+    const style = getComputedStyle(el), box = el.getBoundingClientRect();
+    if (Number(style.opacity) < .05 || style.visibility !== 'visible' || style.display === 'none' || (box.width < .5 && box.height < .5)) return false;
+    return (!el.matches('line') && solid(style.fill, style.fillOpacity)) || (solid(style.stroke, style.strokeOpacity) && parseFloat(style.strokeWidth) > 0 && !dashed(el, style));
+  };
+  const icons = [...document.querySelectorAll('svg')].slice(0, 500).filter(svg => {
+    const box = svg.getBoundingClientRect();
+    // A tick that is not drawn yet belongs to a box that is not ticked.
+    return box.width >= 8 && box.height >= 8 && svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !svg.closest('label,[role=checkbox],[role=radio],[role=switch],[aria-checked],[aria-pressed],[aria-selected]') && !svg.parentElement?.querySelector('input');
+  });
+  const empty = (svg: Element) => {
+    if (svg.querySelector('use,image,text,foreignObject')) return false;
+    const shapes = [...svg.querySelectorAll(SHAPES)].filter(e => !e.closest('defs,symbol,clipPath,mask,pattern,marker'));
+    return shapes.length > 0 && !shapes.some(drawn);
+  };
+  let left = icons.filter(empty);
+  if (left.length) {
+    const x = scrollX, y = scrollY;
+    for (const svg of left.slice(0, 8)) { svg.scrollIntoView({ block: 'center', behavior: 'instant' }); await wait(250); }
+    await wait(1000);
+    left = left.slice(0, 8).filter(empty);
+    scrollTo({ left: x, top: y, behavior: 'instant' });
+  }
+  const one = (e: Element) => e.tagName.toLowerCase() + (e.id && !/\d{3}/.test(e.id) ? `#${e.id}` : [...e.classList].slice(0, 2).map(c => `.${c}`).join('')), places = new Map<string, number>();
+  for (const svg of left) { const at = `${svg.parentElement ? `${one(svg.parentElement)} > ` : ''}${one(svg)}`.slice(0, 120); places.set(at, (places.get(at) ?? 0) + 1); }
+  return icons.length ? [...places].map(([at, count]) => ({ at, count })) : null;
 }
 
 /** Measures how colours work together on the page: text on what is behind it, field edges, focus marks, surfaces. Runs inside the scanned page, so it must stay self-contained. */
@@ -237,17 +327,26 @@ export function inspect(tryFocus: boolean) {
     return a ? [0, 1, 2].map(i => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / a).concat(a) as Rgba : clear;
   };
   const hex = (c: Rgba) => '#' + c.slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
-  const shown = (el: Element) => { const box = el.getBoundingClientRect(); return box.width >= 2 && box.height >= 2 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }); };
+  // Scroll effects park things at an opacity just above 0 until they are reached. Nobody can see those yet.
+  const strengths = new Map<Element, number>();
+  const strength = (el: Element): number => { let value = strengths.get(el); if (value === undefined) strengths.set(el, value = Number(getComputedStyle(el).opacity) * (el.parentElement ? strength(el.parentElement) : 1)); return value; };
+  const shown = (el: Element) => { const box = el.getBoundingClientRect(); return box.width >= 2 && box.height >= 2 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && strength(el) >= .05; };
   const name = (el: Element) => {
-    const one = (e: Element) => e.tagName.toLowerCase() + (e.id ? `#${e.id}` : [...e.classList].slice(0, 2).map(c => `.${c}`).join(''));
-    return (el.id || !el.parentElement || el.parentElement === document.body ? one(el) : `${one(el.parentElement)} > ${one(el)}`).slice(0, 120);
+    // An id with a long number is made up per item or per visit, so its classes say more.
+    const id = (e: Element) => /\d{3}/.test(e.id) ? '' : e.id, one = (e: Element) => e.tagName.toLowerCase() + (id(e) ? `#${id(e)}` : [...e.classList].slice(0, 2).map(c => `.${c}`).join(''));
+    return (id(el) || !el.parentElement || el.parentElement === document.body ? one(el) : `${one(el.parentElement)} > ${one(el)}`).slice(0, 120);
   };
 
+  /** An underline drawn as a background: every layer is a strip that does not repeat downwards. It is not what the text sits on. */
+  const underline = (el: Element, style: CSSStyleDeclaration) => {
+    const repeats = style.backgroundRepeat.split(','), tall = (size = 'auto') => size.endsWith('px') ? parseFloat(size) : size.endsWith('%') ? parseFloat(size) / 100 * el.clientHeight : Infinity;
+    return style.backgroundSize.split(',').every((size, i) => tall(size.trim().split(' ')[1]) <= 4 && /^(no-repeat|repeat-x|\S+ no-repeat)$/.test(repeats[i % repeats.length].trim()));
+  };
   const layers = new Map<Element, Layer>();
   const layer = (el: Element): Layer => {
     let value = layers.get(el);
     if (!value) {
-      const style = getComputedStyle(el), clipped = style.backgroundClip.includes('text'), image = clipped ? 'none' : style.backgroundImage;
+      const style = getComputedStyle(el), clipped = style.backgroundClip.includes('text'), image = clipped || underline(el, style) ? 'none' : style.backgroundImage;
       const veil = ['::before', '::after'].some(part => {
         const p = getComputedStyle(el, part);
         return p.content !== 'none' && p.content !== 'normal' && /absolute|fixed/.test(p.position) && Number(p.opacity) > .05 && (p.backgroundImage !== 'none' || parse(p.backgroundColor)[3] > .05) && parseFloat(p.width) >= el.clientWidth / 2 && parseFloat(p.height) >= el.clientHeight / 2;
@@ -286,8 +385,11 @@ export function inspect(tryFocus: boolean) {
   const behind = (el: Element | null) => seen(el, clear);
   const edges = (el: Element, style = getComputedStyle(el)) => (['Top', 'Right', 'Bottom', 'Left'] as const).filter(side => parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== 'none').map(side => parse(style[`border${side}Color`])).filter(c => c[3] > .01);
 
+  /** Other places with the same colours, so that a fix can reach them too. */
+  const alsoAt = (same: { at: string; also: string[] }, el: Element) => { const at = name(el); if (at !== same.at && same.also.length < 20 && !same.also.includes(at)) same.also.push(at); };
+
   // Text, and what is behind it.
-  type Text = { options: [text: string, background: string][]; size: number; weight: number; kind: string; at: string; sample: string; count: number; doubt: string; faded: boolean };
+  type Text = { options: [text: string, background: string][]; size: number; weight: number; kind: string; at: string; also: string[]; sample: string; count: number; doubt: string; faded: boolean };
   const texts = new Map<string, Text>(), missed = { count: 0, at: [] as string[] };
   const miss = (el: Element) => { missed.count++; if (missed.at.length < 5 && !missed.at.includes(name(el))) missed.at.push(name(el)); };
   const addText = (el: Element, css: string, kind: string, words: string, box: DOMRect, style: CSSStyleDeclaration, fade = 1) => {
@@ -297,9 +399,9 @@ export function inspect(tryFocus: boolean) {
     for (let n: Element | null = el; n; n = n.parentElement) if (layer(n).opacity < .99) faded = true;
     const ink: Rgba = [own[0], own[1], own[2], own[3] * fade];
     const options = Array.from({ length: Math.max(1, first.stops) }, (_, i): [string, string] => [hex(seen(el, ink, i, x, y).colour), hex(seen(el, clear, i, x, y).colour)]);
-    const size = parseFloat(style.fontSize), weight = Number(style.fontWeight) || 400, doubt = first.stops ? 'gradient' : first.afloat ? 'afloat' : el.closest('[aria-hidden=true]') ? 'decoration' : '';
+    const size = parseFloat(style.fontSize), weight = Number(style.fontWeight) || 400, doubt = first.stops ? 'gradient' : el.closest('[aria-hidden=true]') ? 'decoration' : first.afloat ? 'afloat' : '';
     const key = [options, size >= 24 || (size >= 18.66 && weight >= 700), kind, doubt].join('|'), same = texts.get(key);
-    if (same) { same.count++; same.size = Math.min(same.size, size); } else texts.set(key, { options, size, weight, kind, at: name(el), sample: words.slice(0, 40), count: 1, doubt, faded });
+    if (same) { same.count++; same.size = Math.min(same.size, size); same.faded ||= faded; alsoAt(same, el); } else texts.set(key, { options, size, weight, kind, at: name(el), also: [], sample: words.slice(0, 40), count: 1, doubt, faded });
   };
   for (const el of els) {
     if (!(el instanceof HTMLElement) || !shown(el)) continue;
@@ -320,21 +422,21 @@ export function inspect(tryFocus: boolean) {
   }
 
   // Edges of form fields. A field without its own edge may sit in a wrapper that draws it.
-  type Field = { edges: string[]; outside: string; at: string; count: number; doubt: string };
+  type Field = { edges: string[]; outside: string; at: string; also: string[]; count: number; doubt: string };
   const fields = new Map<string, Field>();
   for (const el of els) {
     if (!el.matches('input:not([type=hidden],[type=submit],[type=button],[type=reset],[type=image],[type=range],[type=color],[type=file]),textarea,select') || !shown(el) || el.matches(':disabled')) continue;
     if (el.matches('[type=checkbox],[type=radio]') && getComputedStyle(el).appearance !== 'none') continue;
-    let box = el, found: string[] = [], outside = behind(el.parentElement);
+    let box = el, found: string[] = [], outside = behind(el.parentElement), drawn: Element = el;
     for (let up = 0; up < 3 && box.parentElement; up++, box = box.parentElement) {
       if (up && box.clientHeight > el.clientHeight * 2.5) break;
       const around = behind(box.parentElement), here = [...edges(box), ...coloursIn(getComputedStyle(box).boxShadow)].map(c => hex(seen(box, c).colour)), fill = hex(behind(box).colour);
       if (fill !== hex(around.colour)) here.push(fill);
-      if (here.length) { found = here; outside = around; break; }
+      if (here.length) { found = here; outside = around; drawn = box; break; }
     }
-    const field: Field = { edges: [...new Set(found)], outside: hex(outside.colour), at: name(el), count: 1, doubt: outside.stops || outside.picture ? 'gradient' : '' };
+    const field: Field = { edges: [...new Set(found)], outside: hex(outside.colour), at: name(drawn), also: [], count: 1, doubt: outside.stops || outside.picture ? 'gradient' : '' };
     const key = [field.edges, field.outside].join('|'), same = fields.get(key);
-    if (same) same.count++; else fields.set(key, field);
+    if (same) { same.count++; alsoAt(same, drawn); } else fields.set(key, field);
   }
 
   // Surfaces, status colours, and how much of the page each background covers.
@@ -361,7 +463,9 @@ export function inspect(tryFocus: boolean) {
     if (!painted && !lines.length && !shadow) continue;
     const around = behind(el.parentElement);
     if (around.picture || around.stops) continue;
-    const kind = el.matches('dialog,[role=dialog],[role=menu],[role=listbox],[role=tooltip],[popover]') ? 'raised' : el.matches('input,textarea,select,pre,code') ? 'sunken' : el.matches('article,li,[class*=card i],[class*=panel i],[class*=tile i]') ? 'card' : el.matches('main,section,header,footer,aside,nav') ? 'section' : 'box';
+    const hidden = [...el.children].reduce((n, e) => { const b = e.getBoundingClientRect(), c = layer(e); return n + (shown(e) && (c.fill[3] > .99 || c.stops.length || c.picture || e.matches('img,video,canvas')) ? b.width * b.height : 0); }, 0);
+    if (el.childElementCount > 1 && hidden >= box.width * box.height * .95) continue; // its parts cover it, so its own fill is never seen
+    const kind = el.matches('dialog,[role=dialog],[role=menu],[role=listbox],[role=tooltip],[popover]') ? 'raised' : el.matches('input,textarea,select,pre,code') ? 'sunken' : el.matches('article,li,[class*=card i],[class*=panel i],[class*=tile i]') ? 'card' : el.matches('main,section,header,footer,aside,nav') || (box.width >= root.clientWidth && box.height >= innerHeight) ? 'section' : 'box'; // a wrapper around the whole page is no card
     const surface: Surface = { fill: hex(behind(el).colour), outside: hex(around.colour), border: lines.length ? hex(seen(el, lines[0]).colour) : '', shadow, kind, at: name(el), count: 1 };
     const key = [surface.fill, surface.outside, surface.border, shadow, kind].join('|'), same = surfaces.get(key);
     if (same) same.count++; else surfaces.set(key, surface);
@@ -371,10 +475,11 @@ export function inspect(tryFocus: boolean) {
 
   // Spacing as the site set it, and left edges that almost line up.
   type Space = { value: number; kind: string; at: string; count: number };
-  const spaces = new Map<string, Space>(), blocks: { el: Element; x: number }[] = [];
+  const spaces = new Map<string, Space>(), blocks: { el: Element; x: number }[] = [], turned = new Set<Element>();
   for (const el of els) {
     if (!(el instanceof HTMLElement) || !shown(el) || el.matches('br,hr,option')) continue;
     const style = getComputedStyle(el), set = el.computedStyleMap();
+    if (turned.has(el.parentElement!) || style.rotate !== 'none' || Math.abs(new DOMMatrix(style.transform).b) > .001) turned.add(el);
     if (/^(inline|contents)$/.test(style.display)) continue;
     const grid = /flex|grid/.test(style.display);
     for (const prop of ['padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', ...(grid ? ['row-gap', 'column-gap'] : [])]) {
@@ -386,7 +491,13 @@ export function inspect(tryFocus: boolean) {
       const same = spaces.get(key);
       if (same) same.count++; else spaces.set(key, { value, kind, at: name(el), count: 1 });
     }
-    const box = el.getBoundingClientRect();
+    const box = el.getBoundingClientRect(), before = el.previousElementSibling, row = el.parentElement && getComputedStyle(el.parentElement);
+    // In a row, each item starts where the one before it ends, so its edge follows the length of that text.
+    if (turned.has(el) || (before && row && /flex/.test(row.display) && row.flexDirection.startsWith('row') && shown(before) && before.getBoundingClientRect().right <= box.left + 1)) continue;
+    // So does the edge of anything centred. Centred text in a box that is not painted shows no edge at all.
+    if (style.textAlign === 'center' && layer(el).fill[3] <= .05 && !layer(el).stops.length && !edges(el, style).length) continue;
+    const self = style.justifySelf === 'auto' ? row?.justifyItems : style.justifySelf, cross = style.alignSelf === 'auto' ? row?.alignItems : style.alignSelf;
+    if (row && ((/grid/.test(row.display) && /center/.test(self ?? '')) || (/flex/.test(row.display) && row.flexDirection.startsWith('column') && /center/.test(cross ?? '')))) continue;
     if (box.width >= 40 && box.height >= 12 && box.left >= 0 && box.right <= innerWidth + 1 && !/absolute|fixed/.test(style.position) && style.transform === 'none' && !el.parentElement?.closest('button,[role=button],table,pre')) blocks.push({ el, x: Math.round(box.left * 10) / 10 });
   }
   const lanes = new Map<number, number>();
@@ -404,6 +515,14 @@ export function inspect(tryFocus: boolean) {
 
   // What changes on the element, or just around it, when it takes keyboard focus.
   const focus: { at: string; changed: boolean; native: boolean; marks: [string, string][] }[] = [];
+  /** What is around an element. One that is lifted out of the page may lie on something that is not its parent, such as a button on a block of code. */
+  const under = (e: HTMLElement) => {
+    const b = e.getBoundingClientRect(), on = layer(e).afloat && e.parentElement ? [...e.parentElement.querySelectorAll('*')].filter(o => {
+      if (o.contains(e) || e.contains(o) || !(layer(o).fill[3] > .99 || layer(o).stops.length || layer(o).picture || o.matches('img,video,canvas'))) return false;
+      const c = o.getBoundingClientRect(); return c.left <= b.left && c.top <= b.top && c.right >= b.right && c.bottom >= b.bottom && shown(o);
+    }).at(-1) : undefined;
+    return on ? { ...behind(on), picture: behind(on).picture || on.matches('img,video,canvas') } : behind(e.parentElement);
+  };
   if (tryFocus) {
     const tried = new Set<string>(), before = document.activeElement as HTMLElement | null;
     for (const el of document.querySelectorAll<HTMLElement>('a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex="0"]')) {
@@ -412,15 +531,16 @@ export function inspect(tryFocus: boolean) {
       if (tried.has(like) || el.matches(':disabled') || !shown(el)) continue;
       tried.add(like);
       const around = [el, el.parentElement, el.parentElement?.parentElement].filter((e): e is HTMLElement => e instanceof HTMLElement);
-      const read = (e: HTMLElement) => { const s = getComputedStyle(e); return { outline: s.outlineStyle === 'none' || !parseFloat(s.outlineWidth) ? '' : `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`, native: s.outlineStyle === 'auto', line: s.outlineColor, shadow: s.boxShadow, border: `${s.borderTopWidth} ${s.borderTopColor} ${s.borderBottomWidth} ${s.borderBottomColor}`, edge: s.borderBottomColor, fill: s.backgroundColor, other: [s, getComputedStyle(e, '::before'), getComputedStyle(e, '::after')].flatMap(p => [p.color, p.textDecorationLine, p.backgroundImage, p.backgroundSize, p.transform, p.translate, p.scale, p.opacity, p.width, p.backgroundColor, p.borderTopColor, p.boxShadow, p.clipPath]).join() }; };
+      const read = (e: HTMLElement) => { const s = getComputedStyle(e), ring = s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 && (s.outlineStyle === 'auto' || parse(s.outlineColor)[3] > .05); return { outline: ring ? `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}` : '', native: s.outlineStyle === 'auto', line: ring ? s.outlineColor : '', inside: ring && parseFloat(s.outlineOffset) <= -parseFloat(s.outlineWidth), shadow: s.boxShadow, border: `${s.borderTopWidth} ${s.borderTopColor} ${s.borderBottomWidth} ${s.borderBottomColor}`, edge: s.borderBottomColor, fill: s.backgroundColor, other: [s, getComputedStyle(e, '::before'), getComputedStyle(e, '::after')].flatMap(p => [p.color, p.textDecorationLine, p.backgroundImage, p.backgroundSize, p.transform, p.translate, p.scale, p.opacity, p.width, p.backgroundColor, p.borderTopColor, p.boxShadow, p.clipPath]).join() }; };
       const was = around.map(read);
       el.focus({ preventScroll: true });
       if (document.activeElement !== el) continue;
       const now = around.map(read), mark = { at: name(el), changed: false, native: false, marks: [] as [string, string][] };
       now.forEach((n, i) => {
-        const w = was[i], e = around[i], outside = behind(e.parentElement).colour, add = (css: Rgba, against = outside) => { mark.marks.push([hex(over(css, against)), hex(against)]); };
+        // What a see-through floating bar lies over is not known, so a ring there is not judged.
+        const w = was[i], e = around[i], ground = under(e), outside = ground.colour, unsure = ground.afloat || ground.picture, add = (css: Rgba, against = outside, known = !unsure) => { if (known) mark.marks.push([hex(over(css, against)), hex(against)]); };
         if (JSON.stringify(n) !== JSON.stringify(w)) mark.changed = true;
-        if (n.outline && n.outline !== w.outline) { if (n.native) mark.native = true; else add(parse(n.line)); }
+        if (n.outline && n.outline !== w.outline) { if (n.native) mark.native = true; else add(parse(n.line), n.inside ? over(parse(n.fill), outside) : outside, !unsure || (n.inside && parse(n.fill)[3] > .99)); } // a ring drawn inside is seen against the element itself
         if (n.shadow !== w.shadow) for (const c of coloursIn(n.shadow).slice(0, 4)) add(c);
         if (n.border !== w.border) add(parse(n.edge));
         if (n.fill !== w.fill) add(over(parse(n.fill), outside), over(parse(w.fill), outside));

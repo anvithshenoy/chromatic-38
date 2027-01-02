@@ -1,10 +1,11 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { oklabDistance } from '../src/colorEngine.ts';
 import { isPublicAddress, parseTarget, proxyUrl, resolvePublic, startProxy } from '../server/network.ts';
-import { handlePreview, planRepaint, readPairs } from '../server/preview.ts';
+import { handlePreview, planRepaint, readFixes, readPairs } from '../server/preview.ts';
 import { clientOf, countVisit, handleScan, summarise } from '../server/scan.ts';
 
 test('only public addresses are allowed', () => {
@@ -112,4 +113,19 @@ test('one visitor and the whole day are both limited', () => {
   for (let i = 0; i < 10; i++) countVisit('203.0.113.9');
   assert.throws(() => countVisit('203.0.113.9'), /in a minute/);
   assert.throws(() => countVisit('203.0.113.10', 5), /limit for today/);
+});
+
+test('a preview takes places, kinds and colours as fixes, and never CSS', () => {
+  const step = { kind: 'text-contrast', at: 'p.note', hex: '#123456' };
+  assert.deepEqual(readFixes([step]), [['p.note', 'p.note', 'p.note{color: #123456;}']]);
+  assert.equal(readFixes([{ ...step, at: 'p.x}*{background:url(//a)' }])[0][2], 'p.x\\}\\*\\{background\\:url\\(\\/\\/a\\){color: #123456;}');
+  for (const bad of [null, [], [null], [{ ...step, at: 'p.a, body' }], [{ ...step, hex: 'red;}' }], [{ ...step, kind: 'constructor' }], Array(151).fill(step)]) assert.throws(() => readFixes(bad), /not valid/);
+});
+
+test('the scan service container gets every file the service imports', () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), needed = new Set<string>();
+  const follow = (path: string) => { for (const [, name] of read(path).matchAll(/from '(?:\.\.\/src|\.)\/([\w-]+\.ts)'/g)) { const next = existsSync(new URL(`../src/${name}`, import.meta.url)) ? `src/${name}` : ''; if (next && !needed.has(next)) { needed.add(next); follow(next); } } };
+  for (const file of readdirSync(new URL('../server', import.meta.url))) follow(`server/${file}`);
+  assert.ok(needed.has('src/fix.ts'));
+  for (const file of needed) assert.ok(read('Dockerfile').includes(file), `${file} is missing from the Dockerfile`);
 });

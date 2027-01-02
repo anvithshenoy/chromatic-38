@@ -4,8 +4,9 @@ import { contrastRatio, familyOf, hexToHsl, hexToOklab, hslToHex, inkOn, mix, na
 export type Mode='light'|'dark'|'mixed'|'unknown';
 /** Why a measurement is less than certain: a gradient behind it, layers that overlap, or text hidden from screen readers. */
 export type Doubt='gradient'|'afloat'|'decoration';
-export type TextPair={text:string;background:string;size:number;weight:number;kind:'text'|'heading'|'link'|'action'|'placeholder'|'logo'|'disabled';at:string;sample:string;count:number;faded:boolean;doubt?:Doubt};
-export type Edge={edges:string[];outside:string;at:string;count:number;doubt?:Doubt};
+export type TextPair={text:string;background:string;size:number;weight:number;kind:'text'|'heading'|'link'|'action'|'placeholder'|'logo'|'disabled';at:string;also?:string[];sample:string;count:number;faded:boolean;doubt?:Doubt};
+/** `also`: other places with the same colours, for the first 20. */
+export type Edge={edges:string[];outside:string;at:string;also?:string[];count:number;doubt?:Doubt};
 export type Surface={fill:string;outside:string;border?:string;shadow:boolean;kind:'raised'|'sunken'|'card'|'section'|'box';at:string;count:number};
 export type Focus={at:string;changed:boolean;native:boolean;marks:[mark:string,against:string][]};
 export type Tone='success'|'warning'|'error'|'info';
@@ -15,8 +16,10 @@ export type Space={value:number;kind:'padding'|'margin'|'gap';at:string;count:nu
 /** `nearly`: blocks whose left edge misses a line that others share by a few pixels. */
 export type Layout={spaces:Space[];nearly:{x:number;near:number;at:string;count:number}[]};
 export type Found=Scanned&{confidence?:number;share?:number;at?:string[]};
+/** How to get back to a theme: the device setting, or the page's own controls in this order. */
+export type Reach={dark?:true;press?:string[]};
 /** `strays`: text that changed with the device's dark setting although the page stayed as it was. */
-export type Theme={mode:Mode;how:string;evidence:string[];canvas:string;viewport:{width:number;height:number};elements:number;colors:Found[];cover:[hex:string,share:number][];texts:TextPair[];missed:{count:number;at:string[]};fields:Edge[];surfaces:Surface[];statuses:Status[];focus:Focus[];tokens:{name:string;value:string;hex:string}[];notes:string[];strays?:TextPair[];layout?:Layout};
+export type Theme={mode:Mode;how:string;evidence:string[];canvas:string;viewport:{width:number;height:number};elements:number;colors:Found[];cover:[hex:string,share:number][];texts:TextPair[];missed:{count:number;at:string[]};fields:Edge[];surfaces:Surface[];statuses:Status[];focus:Focus[];tokens:{name:string;value:string;hex:string}[];notes:string[];strays?:TextPair[];layout?:Layout;reach?:Reach;icons?:{at:string;count:number}[]};
 export type Scan={url:string;colors:Found[];note?:string;schemaVersion?:number;scannedAt?:string;ms?:number;themes?:Theme[];notes?:string[]};
 
 export const AA=4.5,AA_LARGE=3,NON_TEXT=3;
@@ -30,7 +33,7 @@ export const exempt=(t:TextPair)=>t.kind==='logo'||t.kind==='disabled';
 export const DOUBTS:Record<Doubt,string>={gradient:'A gradient is behind it, so this is its hardest point to read.',afloat:'Layers overlap here, so check it by eye.',decoration:'It is hidden from screen readers, so it may only be decoration.'};
 
 export type Severity='error'|'warning'|'info';
-export type Finding={id:string;rule:string;category:string;kind:'objective'|'heuristic';severity:Severity;title:string;about:string;at?:string;count?:number;pair?:{text:string;background:string};ratio?:number;need?:number;colours?:string[];advice:string;confidence:number;automatic:boolean};
+export type Finding={id:string;rule:string;category:string;kind:'objective'|'heuristic';severity:Severity;title:string;about:string;at?:string;places?:string[];count?:number;pair?:{text:string;background:string};ratio?:number;need?:number;colours?:string[];advice:string;confidence:number;automatic:boolean};
 type Draft=Omit<Finding,'id'|'rule'|'category'|'kind'>;
 /** `check` returns null when the page has nothing for it to look at, which is not the same as passing. */
 export type Rule={id:string;category:string;kind:'objective'|'heuristic';title:string;about:string;standard:boolean;check:(theme:Theme,all:readonly Theme[])=>Draft[]|null};
@@ -45,7 +48,7 @@ function correction(text:string,background:string,need:number,faded=false){
 }
 const readText=(texts:readonly TextPair[],need:(t:TextPair)=>number,draft:(t:TextPair,ratio:number,need:number)=>Partial<Draft>):Draft[]=>texts.flatMap(t=>{
   const ratio=contrastRatio(t.text,t.background),wanted=need(t);if(ratio>=wanted)return [];
-  return [{severity:t.doubt?'warning':'error',title:`“${t.sample}” is hard to read`,about:`${Math.round(t.size*10)/10}px ${t.kind==='text'?'text':`${t.kind} text`} in ${t.text} on ${t.background} has ${shownRatio(ratio)}:1 and needs ${wanted}:1.${t.doubt?` ${DOUBTS[t.doubt]}`:''}`,at:t.at,count:t.count,pair:{text:t.text,background:t.background},ratio,need:wanted,advice:correction(t.text,t.background,wanted,t.faded),automatic:!t.doubt,...sure(t.doubt),...draft(t,ratio,wanted)} satisfies Draft];
+  return [{severity:t.doubt?'warning':'error',title:`“${t.sample}” is hard to read`,about:`${Math.round(t.size*10)/10}px ${t.kind==='text'?'text':`${t.kind} text`} in ${t.text} on ${t.background} has ${shownRatio(ratio)}:1 and needs ${wanted}:1.${t.doubt?` ${DOUBTS[t.doubt]}`:''}`,at:t.at,places:[t.at,...(t.also??[])],count:t.count,pair:{text:t.text,background:t.background},ratio,need:wanted,advice:correction(t.text,t.background,wanted,t.faded),automatic:!t.doubt,...sure(t.doubt),...draft(t,ratio,wanted)} satisfies Draft];
 }).sort((a,b)=>a.ratio!/a.need!-b.ratio!/b.need!);
 
 export type Grid=4|8;
@@ -73,7 +76,7 @@ export const RULES:readonly Rule[]=[
     check:({fields})=>fields.length?fields.flatMap((f):Draft[]=>{
       const best=f.edges.reduce((a,b)=>contrastRatio(b,f.outside)>contrastRatio(a,f.outside)?b:a,f.outside),ratio=contrastRatio(best,f.outside);if(ratio>=NON_TEXT)return [];
       const fix=readable(best,f.outside,NON_TEXT);
-      return [{severity:f.doubt?'warning':'error',title:'A form field is hard to make out',about:f.edges.length?`Its clearest edge, ${best} on ${f.outside}, has ${shownRatio(ratio)}:1 and needs 3:1.`:`It has no edge or fill that differs from ${f.outside}.`,at:f.at,count:f.count,colours:[best,f.outside],ratio,need:NON_TEXT,advice:`Give it a border of ${fix} (${shownRatio(contrastRatio(fix,f.outside))}:1).`,automatic:!f.doubt,...sure(f.doubt)}];
+      return [{severity:f.doubt?'warning':'error',title:'A form field is hard to make out',about:f.edges.length?`Its clearest edge, ${best} on ${f.outside}, has ${shownRatio(ratio)}:1 and needs 3:1.`:`It has no edge or fill that differs from ${f.outside}.`,at:f.at,places:[f.at,...(f.also??[])],count:f.count,colours:[best,f.outside],ratio,need:NON_TEXT,advice:`Give it a border of ${fix} (${shownRatio(contrastRatio(fix,f.outside))}:1).`,automatic:!f.doubt,...sure(f.doubt)}];
     }):null},
   {id:'focus-contrast',category:'Interaction',kind:'objective',title:'Focus ring contrast',about:'The mark that shows keyboard focus needs 3:1 against what is around it.',standard:true,
     check:({focus})=>{const list=focus.filter(f=>f.marks.length&&!f.native);return list.length?list.flatMap((f):Draft[]=>{
@@ -144,6 +147,8 @@ export const RULES:readonly Rule[]=[
     check:(theme,all)=>{
       const layout=layoutOnce(theme,all);if(!layout?.spaces.length)return null;
       return layout.nearly.slice(0,6).map(n=>({severity:'info',title:`An edge is ${Math.round(Math.abs(n.x-n.near)*10)/10}px out of line`,about:`It starts at ${n.x}px, while others start at ${n.near}px.`,at:n.at,count:n.count,advice:`Move it to ${n.near}px, or far enough away to look deliberate.`,automatic:false,confidence:.5}))}},
+  {id:'icons-drawn',category:'Motion',kind:'heuristic',title:'Icons are drawn',about:'Finds icons that take up room but show nothing, as when a drawing effect never runs. Scans have reduced motion switched on, as some visitors do. Judged once, on the first theme.',standard:true,
+    check:({icons})=>icons?icons.map(i=>({severity:'info',title:'An icon is there but not drawn',about:'It takes up room, but none of its shapes showed after scrolling to it and waiting, with reduced motion on.',at:i.at,count:i.count,advice:'If it draws itself in, show it finished when prefers-reduced-motion is set to reduce. Leave it if it is meant to be empty until something happens.',automatic:false,confidence:.7})):null},
 ];
 export const STANDARD:readonly string[]=RULES.filter(r=>r.standard).map(r=>r.id);
 
@@ -157,7 +162,7 @@ export function runAudit(theme:Theme,all:readonly Theme[],chosen:readonly string
     const seen=new Map<string,Finding>();
     for(const d of drafts){
       const key=[d.pair?`${d.pair.text}|${d.pair.background}|${d.need}`:`${d.title}|${d.at}|${d.colours}`].join(),same=seen.get(key);
-      if(same)same.count=(same.count??1)+(d.count??1);else seen.set(key,{...d,id:`${rule.id}-${seen.size+1}`,rule:rule.id,category:rule.category,kind:rule.kind});
+      if(same){same.count=(same.count??1)+(d.count??1);if(same.places)same.places=[...new Set([...same.places,...(d.places??[])])]}else seen.set(key,{...d,id:`${rule.id}-${seen.size+1}`,rule:rule.id,category:rule.category,kind:rule.kind});
     }
     return {rule,status:seen.size?'found':'passed',findings:[...seen.values()]};
   });

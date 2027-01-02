@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { CircleHelp } from 'lucide-react';
 
 /** A small question mark that explains the control beside it. Works by pointer, keyboard and touch. */
@@ -34,5 +35,5 @@ export default function Tips(){
     const r=tip.target.getBoundingClientRect(),w=el.offsetWidth,h=el.offsetHeight,below=r.top-h-8<8;
     el.style.left=`${Math.max(8,Math.min(document.documentElement.clientWidth-w-8,r.left+r.width/2-w/2))}px`;el.style.top=`${below?r.bottom+8:r.top-h-8}px`;
   },[tip]);
-  return tip&&<div className="tip" id="tip" role="tooltip" ref={box}>{tip.text}</div>;
+  return tip&&<motion.div className="tip" id="tip" role="tooltip" ref={box} initial={{opacity:0,y:3}} animate={{opacity:1,y:0}} transition={{duration:.14,ease:[.23,1,.32,1]}}>{tip.text}</motion.div>;
 }

@@ -1,8 +1,8 @@
 import type { Page } from 'playwright-core';
-import type { Edge, Focus, Mode, Space, Status, Surface, TextPair, Theme } from '../src/audit.ts';
+import type { Edge, Focus, Mode, Reach, Space, Status, Surface, TextPair, Theme } from '../src/audit.ts';
 import { needFor } from '../src/audit.ts';
 import { contrastRatio, hexToOklab, normalizeHex, oklabDistance } from '../src/colorEngine.ts';
-import { inspect, scrollThrough, settle, themeControls } from './collect.ts';
+import { emptyIcons, hideWaiting, inspect, scrollThrough, settle, showWaiting, themeControls } from './collect.ts';
 import { readColours } from './scan.ts';
 
 type Row = Record<string, unknown>;
@@ -24,6 +24,7 @@ export function judgeMode(cover: readonly (readonly [string, number])[]): Mode {
 export function readTheme(input: unknown): Omit<Theme, 'how' | 'colors' | 'viewport'> {
   const raw = (input && typeof input === 'object' ? input : {}) as Row;
   const list = (value: unknown, max: number) => (Array.isArray(value) ? value.slice(0, max) as unknown[] : []);
+  const also = (value: unknown) => list(value, 20).map(a => text(a)).filter(Boolean);
   const cover = list(raw.cover, 30).flatMap((row): [string, number][] => { const [hex, share] = Array.isArray(row) ? row as unknown[] : [], known = colour(hex); return known ? [[known, number(share, 1)]] : []; });
   const body = colour(raw.body) ?? '#FFFFFF', bodyShare = cover.find(([hex]) => hex === body)?.[1] ?? 0;
   const canvas = bodyShare >= .15 || !cover.length ? body : cover[0][0], mode = judgeMode(cover);
@@ -33,9 +34,9 @@ export function readTheme(input: unknown): Omit<Theme, 'how' | 'colors' | 'viewp
     const size = number(t.size, 999), weight = number(t.weight, 1000), sorted = pairs.sort((a, b) => contrastRatio(...a) - contrastRatio(...b)), best = sorted[sorted.length - 1];
     // On a gradient, text that fails even at its easiest point certainly fails. Otherwise its hardest point is shown, as something to check.
     const always = t.doubt === 'gradient' && contrastRatio(...best) < needFor({ size, weight }), [ink, background] = always ? best : sorted[0];
-    return [{ text: ink, background, size, weight, kind, at: text(t.at), sample: text(t.sample, 40), count: Math.max(1, number(t.count, 5000)), faded: t.faded === true, doubt: always ? undefined : one(t.doubt, DOUBTS) }];
+    return [{ text: ink, background, size, weight, kind, at: text(t.at), also: also(t.also), sample: text(t.sample, 40), count: Math.max(1, number(t.count, 5000)), faded: t.faded === true, doubt: always ? undefined : one(t.doubt, DOUBTS) }];
   });
-  const fields = rows(raw.fields, 60).flatMap((f): Edge[] => { const outside = colour(f.outside); return outside ? [{ edges: list(f.edges, 12).flatMap(e => colour(e) ?? []), outside, at: text(f.at), count: Math.max(1, number(f.count, 5000)), doubt: one(f.doubt, DOUBTS) }] : []; });
+  const fields = rows(raw.fields, 60).flatMap((f): Edge[] => { const outside = colour(f.outside); return outside ? [{ edges: list(f.edges, 12).flatMap(e => colour(e) ?? []), outside, at: text(f.at), also: also(f.also), count: Math.max(1, number(f.count, 5000)), doubt: one(f.doubt, DOUBTS) }] : []; });
   const surfaces = rows(raw.surfaces, 80).flatMap((s): Surface[] => {
     const fill = colour(s.fill), outside = colour(s.outside), kind = one(s.kind, SURFACES);
     return fill && outside && kind ? [{ fill, outside, border: colour(s.border) ?? undefined, shadow: s.shadow === true, kind, at: text(s.at), count: Math.max(1, number(s.count, 5000)) }] : [];
@@ -56,10 +57,18 @@ export function readTheme(input: unknown): Omit<Theme, 'how' | 'colors' | 'viewp
   return { mode, canvas, evidence, notes, elements: Math.min(5000, number(raw.elements, 1e6)), cover, texts, missed: { count: number(missed.count, 5000), at: list(missed.at, 5).map(a => text(a)) }, fields, surfaces, statuses, focus, tokens, layout: { spaces, nearly } };
 }
 
+const readIcons = (raw: unknown) => Array.isArray(raw) ? rows(raw, 8).map(i => ({ at: text(i.at), count: Math.max(1, number(i.count, 500)) })) : undefined;
 /** Reads the page as it stands. Focus is only tried where nobody is using the page. */
 export async function lookAt(page: Page, how: string, tryFocus: boolean): Promise<Theme> {
   await page.evaluate(settle);
+  const parts = number(await page.evaluate(showWaiting), 5000);
   const { colors } = await readColours(page), theme = readTheme(await page.evaluate(inspect, tryFocus));
+  if (parts) {
+    await page.evaluate(hideWaiting);
+    theme.notes.push(`${parts} ${parts === 1 ? 'part was' : 'parts were'} still waiting to fade in, so ${parts === 1 ? 'it was' : 'they were'} read as ${parts === 1 ? 'it looks' : 'they look'} once shown.`);
+  }
+  // Keyboard focus may have opened a menu, which would be read as part of the page in the next theme.
+  if (tryFocus) { await page.keyboard.press('Escape'); await page.evaluate(settle); }
   const share = (hex: string) => theme.cover.reduce((n, [other, part]) => n + (oklabDistance(hex, other) < .02 ? part : 0), 0);
   return { ...theme, how, viewport: page.viewportSize() ?? { width: 0, height: 0 }, colors: colors.map(c => ({ ...c, share: Math.round(share(c.hex) * 1000) / 1000 })) };
 }
@@ -74,9 +83,10 @@ export function pickControl(names: unknown, wanted: 'light' | 'dark', tried: rea
 export async function bothThemes(page: Page, themes: Theme[], notes: string[]) {
   await page.evaluate(scrollThrough);
   const first = await lookAt(page, 'As it opens on a device set to light', true), start = new URL(page.url());
+  first.icons = readIcons(await page.evaluate(emptyIcons));
   themes.push(first);
   const light = lightness(first.canvas) >= .6, wanted = light ? 'dark' : 'light';
-  const flipped = async (how: string, device = false) => {
+  const flipped = async (how: string, reach: Reach) => {
     await page.waitForTimeout(600);
     const now = new URL(page.url());
     if (now.origin + now.pathname !== start.origin + start.pathname) throw new Error('The page changed its address while switching theme.');
@@ -84,15 +94,15 @@ export async function bothThemes(page: Page, themes: Theme[], notes: string[]) {
     if ((lightness(next.canvas) >= .6) === light) {
       // The page kept its theme. Text that changed all the same follows the device instead of the page.
       const known = new Set(first.texts.map(t => t.at + t.text + t.background)), places = new Set(first.texts.map(t => t.at));
-      if (device) first.strays = next.texts.filter(t => places.has(t.at) && !known.has(t.at + t.text + t.background)).slice(0, 20);
+      if (reach.dark) first.strays = next.texts.filter(t => places.has(t.at) && !known.has(t.at + t.text + t.background)).slice(0, 20);
       return false;
     }
-    themes.push(next);
+    themes.push({ ...next, reach });
     return true;
   };
   if (light) {
     await page.emulateMedia({ colorScheme: 'dark' });
-    if (await flipped('With the device set to dark', true)) return;
+    if (await flipped('With the device set to dark', { dark: true })) return;
     await page.emulateMedia({ colorScheme: 'light' });
   }
   // A switch may be a menu, so what it reveals is looked at too.
@@ -102,7 +112,7 @@ export async function bothThemes(page: Page, themes: Theme[], notes: string[]) {
     if (!control) break;
     tried.push(control);
     await page.evaluate(themeControls, control);
-    if (await flipped(`By pressing “${control.slice(0, 50)}” on the page`)) return;
+    if (await flipped(`By pressing “${control.slice(0, 50)}” on the page`, { press: [...tried] })) return;
   }
-  notes.push(tried.length ? `No ${wanted} theme appeared after trying: ${tried.join(', ')}.` : `No ${wanted} theme was found. If the site has one, open a preview, switch to it there and press Scan this view.`);
+  notes.push(tried.length ? `No ${wanted} theme appeared after trying: ${tried.join(', ')}.` : `No ${wanted} theme was found. If the site has one, open the live preview, switch to it there and press Scan this view.`);
 }

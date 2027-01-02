@@ -17,6 +17,9 @@ A colour-system studio for generating palettes with colour harmony rules and ext
 - Live website scanner (server-side Chromium), plus a clearly labelled sample-data preview.
 - Colour audit of a scanned site, in light and dark when it has both: every text colour against what is really behind it, field edges, focus rings, surfaces, accents and status colours. It also checks spacing against the 8 point grid (4 as the half step), the number of different spacings, and left edges that nearly line up; the preview can lay that grid over the page. Seventeen checks, chosen one by one, by group or as a set (Standard, Measured only, Everything), each showing its own result. Measured failures are kept apart from opinions.
 - A report of the audit to download: PDF (through the browser's print window), Markdown checklist for developers and coding agents, JSON, or one web page.
+- Scans and previews in a desktop window (1280 wide) or a phone's (390 wide), since many sites show other text sizes, menus and colours on a phone.
+- Ready-made CSS for the contrast problems a colour change fixes, one at a time or all together, and in every report. A place is left for you to change by hand when a rule for it would also recolour something else. **See before and after** lays the fixes over a copy of the page in the scanner's browser, says which of them worked, and lets you turn each one off or change its colour before you copy the result. The real site is not touched.
+- Animations are handled: fades are waited for, parts still waiting to scroll into view are read as they will look, and icons that are never drawn with reduced motion on are listed.
 - A proposed light theme from the scanned colours, previewed on sample components, checked for contrast, and exported as CSS, JSON or Tailwind v4.
 - Sample website preview in four templates, coloured by the current palette or by a scan, with contrast checks.
 - 3D hero: one realistic spray can per swatch, painted and labelled with its colour. The cans unfold on load, turn when the palette changes and tilt with the pointer.
@@ -68,7 +71,7 @@ npm test   # needs Node 22.18+, which runs TypeScript directly
 
 `npm run dev` and `npm run preview` serve `POST /api/scan` themselves. The page is opened in a sandboxed headless Chromium whose only network route is a local proxy (`server/network.ts`). The proxy resolves each host once, refuses private, loopback, link-local and metadata addresses, and connects to the address it checked. Redirects, subresources and DNS rebinding all go through the same check.
 
-**Open preview** keeps that browser open (`POST /api/preview`) and shows it as an image, so a site's theme or palette can be switched before scanning. It accepts only clicks, scrolling, light/dark, the listed theme controls and HEX colour changes: no typing or scripts, and form posts are blocked. Three previews can be open at once; each ends after 90 seconds idle or 5 minutes. Sessions live in memory, so all of a visitor's requests must reach the same instance.
+The **Live preview** tab keeps that browser open (`POST /api/preview`) and shows the whole page (up to 10,000px) as an image to scroll, full screen if you like, so a site's theme or palette can be switched before scanning. It accepts only clicks, scrolling, light/dark, the listed theme controls, HEX colour changes and the audit's own fixes (a place, a kind and a colour, never CSS): no typing or scripts, and form posts are blocked. Three previews can be open at once; each ends after 90 seconds idle or 5 minutes. Sessions live in memory, so all of a visitor's requests must reach the same instance.
 
 In a preview, colours are grouped into families of shades. Changing one repaints the page, and **Copy CSS variables** gives the site's own `:root` variables with their new values, plus named tokens for changed colours that no variable covers. Images, iframes and shadow DOM are not repainted, and variables stored as bare channels (`210 40% 98%`) are exported as tokens instead of by name.
 
@@ -119,6 +122,8 @@ src/
   Check.tsx        Contrast matrix and colour vision
   Art.tsx, art.ts  Artwork and gradients
   Audit.tsx, audit.ts  The scanner's checks and the proposed light theme
+  FixPreview.tsx   The site before and after those fixes
+  fix.ts           CSS that fixes what the audit measured
   report.ts        The audit as Markdown, JSON and a printable page
   Compare.tsx      Two saved palettes side by side
   Tools.tsx, css.ts  Shadows, sizes, components, patterns and shapes, as CSS

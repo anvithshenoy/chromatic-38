@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { Copy } from 'lucide-react';
+import { EASE } from './Controls';
 import { describePalette, hexToHsl, hexToRgb, hslToHex, inkOn, nameColour, notations, scale, type Swatch } from './colorEngine';
 
 const at=(hex:string,reach:number)=>{const {h,s}=hexToHsl(hex),a=(h-90)*Math.PI/180;return {x:Math.cos(a)*s*reach,y:Math.sin(a)*s*reach}};
@@ -38,7 +40,7 @@ export default function Wheel({palette,onBase,onLock,onCopy}:{palette:readonly S
       <div className="inspect-head"><h3>{own.role}</h3><p>{nameColour(own.hex)[0].toUpperCase()+nameColour(own.hex).slice(1)}. {relation}</p></div>
       <label className="slide">Lightness<input type="range" min={2} max={98} value={Math.round(l*100)} style={{'--track':`linear-gradient(90deg,#000,${hslToHex(h,s,.5)},#fff)`} as React.CSSProperties} onChange={e=>set(index,s<.005?hand.current.h:h,s<.005?hand.current.s:s,Number(e.target.value)/100)}/></label>
       <dl className="notations">{notations(own.hex).map(([name,text])=><div key={name}><dt>{name}</dt><dd><button className="mono" onClick={()=>onCopy(text)} aria-label={`Copy ${name} ${text}`}>{text}<Copy size={13}/></button></dd></div>)}</dl>
-      <div className="ramp" role="group" aria-label={`Tints and shades of ${own.role}`}>{scale(own.hex).map((c,i)=><button key={i} style={{background:c,color:inkOn(c)}} onClick={()=>onCopy(c)} aria-label={`Copy ${c}`}><span className="mono">{(i+1)*100}</span></button>)}</div>
+      <div className="ramp" role="group" aria-label={`Tints and shades of ${own.role}`}>{scale(own.hex).map((c,i)=><motion.button key={i} style={{background:c,color:inkOn(c),flexGrow:1}} whileHover={{flexGrow:1.5}} transition={{duration:.25,ease:EASE}} onClick={()=>onCopy(c)} aria-label={`Copy ${c}`}><span className="mono">{(i+1)*100}</span></motion.button>)}</div>
     </div>
   </div>;
 }
@@ -49,5 +51,5 @@ export function Personality({palette}:{palette:readonly Swatch[]}){
   const meters=[['Cool','Warm',p.warm],['Soft','Vivid',p.vivid],['Flat','High contrast',p.range]] as const;
   return <div className="personality" style={{'--glow':`rgb(${r} ${g} ${b} / .25)`} as React.CSSProperties}><Dna colors={colors} size={112}/>
     <div><h3>{p.name}</h3><p><strong>{p.word}.</strong> {p.about} Suits {p.suits}.</p></div>
-    <ul>{meters.map(([low,high,v])=><li key={low}><span>{low}</span><i role="img" aria-label={`${Math.round(v*100)}% towards ${high.toLowerCase()}`}><b style={{left:`${v*100}%`}}/></i><span>{high}</span></li>)}</ul></div>;
+    <ul>{meters.map(([low,high,v])=><li key={low}><span>{low}</span><i role="img" aria-label={`${Math.round(v*100)}% towards ${high.toLowerCase()}`}><motion.b initial={false} animate={{left:`${v*100}%`}} transition={{duration:.5,ease:EASE}}/></i><span>{high}</span></li>)}</ul></div>;
 }

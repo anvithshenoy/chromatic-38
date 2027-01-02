@@ -1,9 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { ChevronDown, CircleCheck, CircleMinus, CircleX, Copy, Download, Info, TriangleAlert } from 'lucide-react';
-import { Collapsible, EASE, Fold, Select, Tabs } from './Controls';
+import { CircleCheck, CircleMinus, CircleX, Columns2, Copy, Download, Info, TriangleAlert } from 'lucide-react';
+import { Chevron, Collapsible, EASE, Fold, Select, Tabs } from './Controls';
 import { brandOf, exempt, gridFit, gridOf, nearestSteps, onGrid, exportSuggestion, isLarge, needFor, RULES, runAudit, shownRatio, STANDARD, suggestLight, TOKENS, type Finding, type Grid, type Layout, type Result, type Scan, type Severity, type SuggestionFormat, type TextPair, type Suggestion, type Theme, type Token } from './audit';
-import { contrastRatio, inkOn } from './colorEngine';
+import { contrastRatio, inkOn, type Swatch } from './colorEngine';
+import { fixesFor } from './fix';
+import FixPreview from './FixPreview';
 import { reportFile, reportName, themeName, type ReportFormat } from './report';
 
 const SEVERITY:Record<Severity,{icon:typeof Info;label:string}>={error:{icon:CircleX,label:'Problem'},warning:{icon:TriangleAlert,label:'Check'},info:{icon:Info,label:'Note'}};
@@ -33,7 +35,7 @@ function RuleGroup({name,chosen,turn,runs,first}:{name:string;chosen:readonly st
   const id=useId(),[open,setOpen]=useState(first),rules=RULES.filter(r=>r.category===name),ids=rules.map(r=>r.id),on=ids.filter(i=>chosen.includes(i)).length;
   return <li className="rule-group"><div className="rule-row">
       <label className="rule-hit"><Tick on={on===ids.length} some={on>0&&on<ids.length} aria-label={`All ${name.toLowerCase()} checks`} onChange={()=>turn(ids,on<ids.length)}/></label>
-      <button type="button" className="rule-open" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><strong>{name}</strong><span className="mono">{on} of {ids.length}</span><Outcome ids={ids} runs={runs}/><ChevronDown size={16} aria-hidden="true"/></button></div>
+      <button type="button" className="rule-open" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><strong>{name}</strong><span className="mono">{on} of {ids.length}</span><Outcome ids={ids} runs={runs}/><Chevron open={open}/></button></div>
     <Fold open={open} id={id}><div className="rule-list" role="group" aria-label={`${name} checks`}>{rules.map(r=><label key={r.id}><Tick on={chosen.includes(r.id)} aria-describedby={`rule-${r.id}`} onChange={()=>turn([r.id],!chosen.includes(r.id))}/>
       <span><span className="rule-name"><strong>{r.title}</strong><Outcome ids={[r.id]} runs={runs}/></span><span id={`rule-${r.id}`}>{r.about} <small>{r.kind==='objective'?'Measured':'Opinion'}</small></span></span></label>)}</div></Fold></li>;
 }
@@ -42,7 +44,7 @@ function RuleGroup({name,chosen,turn,runs,first}:{name:string;chosen:readonly st
 export function RulePicker({chosen,onChange,scan}:{chosen:readonly string[];onChange:(ids:string[])=>void;scan?:Scan|null}){
   const id=useId(),[open,setOpen]=useState(false),themes=scan?.themes,runs=useMemo(()=>themes?.map(t=>runAudit(t,themes,chosen))??[],[themes,chosen]),set=SETS.find(([,,,ids])=>same(ids,chosen));
   const turn=(ids:readonly string[],on:boolean)=>onChange(RULES.filter(r=>ids.includes(r.id)?on:chosen.includes(r.id)).map(r=>r.id));
-  return <div className="rules"><button type="button" className="rules-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><strong>Checks to run</strong><span className="mono">{set?`${set[1]}, `:''}{chosen.length} of {RULES.length}</span><ChevronDown size={18} aria-hidden="true"/></button>
+  return <div className="rules"><button type="button" className="rules-toggle" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}><strong>Checks to run</strong><span className="mono">{set?`${set[1]}, `:''}{chosen.length} of {RULES.length}</span><Chevron open={open} size={18}/></button>
     <Fold open={open} id={id}><div className="rules-head"><Tabs id="rules-mark" label="Sets of checks" options={SETS.map(([key,name,about])=>[key,name,about] as const)} value={set?.[0]??'own' as string} onChange={key=>onChange([...SETS.find(s=>s[0]===key)![3]])}/>
       <button type="button" className="underline-link" disabled={!chosen.length} onClick={()=>onChange([])}>Clear all</button>
       <p role="status">{chosen.length?set?.[2]??'Your own choice. It is remembered in this browser.':'Nothing is chosen, so a scan lists colours and contrast but reports no findings.'}</p></div>
@@ -52,13 +54,15 @@ export function RulePicker({chosen,onChange,scan}:{chosen:readonly string[];onCh
 
 const Dot=({hex}:{hex:string})=><i className="dot" style={{background:hex}}/>;
 
-function Findings({results}:{results:readonly Result[]}){
+function Findings({results,theme,name,url,palette,onCopy}:{url:string;palette:readonly Swatch[];results:readonly Result[];theme:Theme;name:string;onCopy:(text:string,what:string)=>void}){
   const [severity,setSeverity]=useState<Severity|'all'>('all'),[category,setCategory]=useState('all');
   const all=results.flatMap(r=>r.findings),order={error:0,warning:1,info:2},list=all.filter(f=>(severity==='all'||f.severity===severity)&&(category==='all'||f.category===category)).sort((a,b)=>order[a.severity]-order[b.severity]);
+  const fixes=useMemo(()=>fixesFor(theme,results.flatMap(r=>r.findings),name),[theme,results,name]),[trying,setTrying]=useState(''),tryId=useId();
   const named=(status:Result['status'])=>results.filter(r=>r.status===status).map(r=>r.rule.title).join(', ');
-  const row=(f:Finding)=>{const {icon:Icon,label}=SEVERITY[f.severity];return <li key={f.id}><Collapsible label={<><span className="level"><Icon size={16} aria-hidden="true"/>{label}</span>{f.pair&&<span className="aa" aria-hidden="true" style={{color:f.pair.text,background:f.pair.background}}>Aa</span>}{!f.pair&&f.colours&&<span className="dots" aria-hidden="true">{f.colours.slice(0,4).map((c,i)=><Dot key={i} hex={c}/>)}</span>}<span className="finding-title">{f.title}</span>{f.ratio!==undefined&&<span className="mono">{shownRatio(f.ratio)}:1, needs {f.need}</span>}</>}>
-    <div className="finding-body"><p>{f.about}</p><p><strong>What to do:</strong> {f.advice}</p>{f.at&&<p className="mono">{f.at}{(f.count??1)>1&&`, ${f.count} places`}</p>}<p className="mono">{f.category} · {f.kind==='objective'?'Measured against WCAG 2.2':'Opinion, not a WCAG failure'} · {Math.round(f.confidence*100)}% sure · {f.automatic?'A colour change fixes it':'Needs a design decision'}</p></div></Collapsible></li>};
-  return <section aria-label="Findings"><div className="audit-head"><h3>Findings</h3><div className="audit-filters"><Select label="Show" value={severity} options={[{value:'all',label:'Everything'},...(['error','warning','info'] as const).map(s=>({value:s,label:`${SEVERITY[s].label} (${all.filter(f=>f.severity===s).length})`}))]} onChange={setSeverity}/><Select label="Category" value={category} options={[{value:'all',label:'All'},...groups.map(g=>({value:g,label:g}))]} onChange={setCategory}/></div></div>
+  const row=(f:Finding)=>{const {icon:Icon,label}=SEVERITY[f.severity],fix=fixes.by.get(f.id);return <li key={f.id}><Collapsible label={<><span className="level"><Icon size={16} aria-hidden="true"/>{label}</span>{f.pair&&<span className="aa" aria-hidden="true" style={{color:f.pair.text,background:f.pair.background}}>Aa</span>}{!f.pair&&f.colours&&<span className="dots" aria-hidden="true">{f.colours.slice(0,4).map((c,i)=><Dot key={i} hex={c}/>)}</span>}<span className="finding-title">{f.title}</span>{f.ratio!==undefined&&<span className="mono">{shownRatio(f.ratio)}:1, needs {f.need}</span>}</>}>
+    <div className="finding-body"><p>{f.about}</p><p><strong>What to do:</strong> {f.advice}</p>{fix?.css&&<div className="css-fix"><pre tabIndex={0} aria-label={`CSS that fixes: ${f.title}`}>{fix.css}</pre><button className="button" onClick={()=>onCopy(fix.css,'Fix')}><Copy size={15}/> Copy this fix</button></div>}{!!fix?.left.length&&<p>Change by hand: <span className="mono">{fix.left.join(', ')}</span>. A rule for {fix.left.length===1?'it':'them'} could also recolour something that is fine now.</p>}{f.at&&<p className="mono">{f.at}{(f.count??1)>1&&`, ${f.count} places`}</p>}<p className="mono">{f.category} · {f.kind==='objective'?'Measured against WCAG 2.2':'Opinion, not a WCAG failure'} · {Math.round(f.confidence*100)}% sure · {f.automatic?'A colour change fixes it':'Needs a design decision'}</p></div></Collapsible></li>};
+  return <section aria-label="Findings"><div className="audit-head"><div><h3>Findings</h3>{fixes.css&&<p>Ready-made CSS covers {fixes.steps.length} {fixes.steps.length===1?'place':'places'}. Open a finding to see its part. See before and after tries them on a copy of the site, where you can change each colour and copy the result.</p>}</div><div className="audit-filters"><Select label="Show" value={severity} options={[{value:'all',label:'Everything'},...(['error','warning','info'] as const).map(s=>({value:s,label:`${SEVERITY[s].label} (${all.filter(f=>f.severity===s).length})`}))]} onChange={setSeverity}/><Select label="Category" value={category} options={[{value:'all',label:'All'},...groups.map(g=>({value:g,label:g}))]} onChange={setCategory}/>{fixes.css&&<button className="button" data-tip="Open the site with these fixes laid over it" aria-expanded={trying===fixes.css} aria-controls={tryId} onClick={()=>setTrying(trying===fixes.css?'':fixes.css)}><Columns2 size={15}/> See before and after</button>}{fixes.css&&<button className="button primary" onClick={()=>onCopy(fixes.css,'All fixes')}><Copy size={15}/> Copy all fixes</button>}</div></div>
+    <Fold open={!!fixes.css&&trying===fixes.css} id={tryId}><FixPreview url={url} theme={theme} name={name} steps={fixes.steps} palette={palette} onCopy={onCopy} onClose={()=>setTrying('')}/></Fold>
     {list.length?<ul className="findings">{list.map(row)}</ul>:<p className="audit-empty">{all.length?'Nothing matches these filters.':results.some(r=>r.status==='passed')?'The checks that ran found nothing wrong.':'No check has run. Choose some under “Checks to run”.'}</p>}
     <dl className="rule-status">{([['passed','Passed'],['nothing','Nothing to check'],['skipped','Not run']] as const).map(([status,label])=>named(status)&&<div key={status}><dt>{status==='passed'?<CircleCheck size={15} aria-hidden="true"/>:<CircleMinus size={15} aria-hidden="true"/>}{label}</dt><dd>{named(status)}</dd></div>)}</dl>
   </section>;
@@ -90,7 +94,7 @@ function Spacing({layout}:{layout:Layout}){
   return <section aria-label="Spacing"><div className="audit-head"><div><h3>Spacing and the grid</h3><p role="status"><strong>{fit}%</strong> of the padding, margins and gaps sit on a {grid} point grid. This is a matter of design, not a WCAG limit.</p></div><Tabs id="grid-mark" label="Grid" options={GRIDS} value={String(grid) as '4'|'8'} onChange={v=>setGrid(Number(v) as Grid)}/></div>
     <ul className="pair-rows spacing" style={{'--grid':`${grid}px`} as React.CSSProperties}>{list.map(r=>{const on=onGrid(r.value,grid);return <li key={r.value}><span className="space-bar" aria-hidden="true"><i data-off={!on||undefined} style={{width:`${r.value}px`}}/></span><strong>{r.value}px</strong><span className="mono">{[...r.kinds].join(', ')}, used {r.count} {r.count===1?'time':'times'}<br/>{r.at}</span><span className="level">{on?<CircleCheck size={16} aria-hidden="true"/>:<CircleMinus size={16} aria-hidden="true"/>}{on?'On the grid':'Off'}{!on&&<small>nearest {nearestSteps(r.value,grid)}</small>}</span></li>})}</ul>
     {rows.length>10&&<button className="button" aria-expanded={more} onClick={()=>setMore(!more)}>{more?'Show fewer':`Show all ${rows.length}`}</button>}
-    <p className="audit-note">To see the page itself under the grid, press Open preview at the top, then Grid.</p>
+    <p className="audit-note">To see the page itself under the grid, open the Live preview tab and press Grid.</p>
   </section>;
 }
 
@@ -134,7 +138,7 @@ function Suggested({scan,made,setPicked,onSave,onCopy}:{made:Suggestion;setPicke
 }
 
 /** What a scan says about how the site's colours work. */
-export default function Audit({scan,chosen,onSave,onCopy}:{scan:Scan;chosen:readonly string[];onSave:(name:string,content:string,type:string)=>void;onCopy:(text:string,what:string)=>void}){
+export default function Audit({scan,chosen,palette,onSave,onCopy}:{palette:readonly Swatch[];scan:Scan;chosen:readonly string[];onSave:(name:string,content:string,type:string)=>void;onCopy:(text:string,what:string)=>void}){
   const themes=useMemo(()=>scan.themes??[],[scan]),[index,setIndex]=useState(0),theme=themes[Math.min(index,themes.length-1)];
   const results=useMemo(()=>theme?runAudit(theme,themes,chosen):[],[theme,themes,chosen]),light=useMemo(()=>({themes}),[themes]),[picked,setPicked]=useState<Picked>({}),made=useMemo(()=>themes.length?suggestLight(light,picked):null,[light,themes,picked]);
   if(!theme||!made)return <p className="audit-note">{scan.note?'The contrast checks need a live scan. Sample data has colours only.':'This scan has colours only, without contrast checks. The scan service may need updating.'}</p>;
@@ -145,7 +149,7 @@ export default function Audit({scan,chosen,onSave,onCopy}:{scan:Scan;chosen:read
     <Collapsible className="audit-more" label="How this was worked out"><ul><li>{theme.how}, in a window of {theme.viewport.width} × {theme.viewport.height}.</li>{scan.scannedAt&&<li>Scanned {new Date(scan.scannedAt).toLocaleString()}{scan.ms?`, in ${(scan.ms/1000).toFixed(1)} seconds`:''}.</li>}{theme.evidence.map(e=><li key={e}>{e}.</li>)}<li>Hover, pressed and selected states were not tried.</li></ul></Collapsible>
     {[...(scan.notes??[]),...theme.notes].map(n=><p className="audit-note" key={n}>{n}</p>)}
     <Report scan={scan} chosen={chosen} suggestion={made} onSave={onSave} onCopy={onCopy}/>
-    <Findings key={`f${index}`} results={results}/>
+    <Findings key={`f${index}`} palette={palette} results={results} url={scan.url} theme={theme} name={themes.length>1?themeName(theme,themes):''} onCopy={onCopy}/>
     <Pairs key={`p${index}`} theme={theme}/>
     <Inventory theme={theme}/>
     {!!theme.layout?.spaces.length&&<Spacing layout={theme.layout}/>}
